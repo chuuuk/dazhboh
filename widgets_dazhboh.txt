@@ -1,0 +1,130 @@
+You are a senior Android engineer. Build a complete, buildable Android project named "Дажбог" (Dazhboh): a home-screen widget plus a settings and dashboard app showing the current power-outage status and schedule for ONE address in Ukraine. User-facing text is Ukrainian (English selectable). This is a personal project: no GitHub account, no CI, no commits. The deliverable is the project folder plus a built debug APK.
+
+## 0. Visual references and priorities
+- Reference images are attached to this task (screenshots of the approved mockups). They define layout, proportions, spacing and visual style. Image list, attached in this order (match by file name, or by content if names are not shown): 01_widgets_2x2_main = the three main 2x2 widgets (power on / power off / emergency); 02_widgets_4x2_4x3_and_edge_cases = the 4x2 widget (power off), the 4x3 widget (emergency, with the 24h strip), and the edge-case 2x2 widgets (end of day with the same state tomorrow, tomorrow not published, first launch "Налаштуйте Дажбог"); 03_app_screen_dashboard_settings = the app screen with the live 4x3 dashboard and all settings, ONE "Оновити" button at the top and ONE "Зберегти" button at the bottom; the approved 24h timeline strip design (pills with gaps, faded past pills, white round marker, dark time pill) is visible in the dashboard of image 03 and in the 4x3 widget of image 02. Match them closely.
+- If an image and this text disagree: exact strings, colors, state logic and data rules from this text win; layout, proportions and spacing from the images win. If the images are not visible to you, say so at the start and continue from the text only. Phone status-bar icons visible in the app screenshot are decoration and must NOT be built.
+- Quality first: never drop a required feature, state, test or edge case to save resources. Savings must come only from fewer redundant actions: do not re-read files you just wrote, create several files per tool call, use targeted edits, do not print long logs or build output, do not re-verify things already verified. Better optimization means doing the same complete work with fewer steps, not less work.
+- If you are running low on budget, finish the current file set, update PROGRESS.md (done / next / known problems) and stop cleanly instead of leaving half-written files.
+
+## 1. Execution, Credit-Saving & Error-Prevention Rules (CRITICAL)
+- Work continuously through all 5 stages without pausing or asking for confirmation. Progress notes: 1-2 sentences per stage.
+- Source inspection in ONE shell command: `git clone --depth 1 https://github.com/chaichuk/UA-power-outages-monitor /tmp/ua-monitor` (public repo, no login). Then `ls /tmp/ua-monitor/artifacts | head -50`, `head -c 1500` on one file per source type (DTEK-based, YASNO-based, oblenergo JSON), and read `src/` for the code that writes artifacts and for how emergency mode is flagged. Never invent URLs, IDs or JSON structure.
+- If git clone fails, fall back to `curl -sL https://raw.githubusercontent.com/chaichuk/UA-power-outages-monitor/main/<path>`. If that also fails, or the structure is still unclear after inspecting real files, or artifacts/ has no per-region schedule files readable over raw.githubusercontent.com: STOP and report exactly what is missing instead of guessing.
+- If no Android SDK is available in this environment, STOP after writing the code and tell me; do not fake a build.
+- Exactly 3 Gradle runs unless a fix loop needs more:
+  Gate A after Stage 1: `./gradlew testDebugUnitTest --console=plain -q`
+  Gate B after Stage 3: `./gradlew assembleDebug --console=plain -q`
+  Gate C after Stage 5: `./gradlew assembleDebug testDebugUnitTest --console=plain -q`
+- Fix loop per gate: read only the first ~30 lines of errors, fix ALL listed errors in one edit pass, rerun. Max 3 fix iterations per gate; if still failing, stop and report the remaining errors.
+- Before every gate do a silent static review of all files so far: missing imports, unresolved references, every Activity/Receiver/Service/Worker/widget provider declared in AndroidManifest with correct `android:exported`, every string/drawable/xml resource referenced exists, no duplicate class names, no TODOs or stubs.
+- Use targeted edits, never whole-file rewrites for small fixes.
+- Keep a short `PROGRESS.md` in the project root (done / next / known problems), updated at the end of every stage so work can resume in a later session. No git commands.
+
+## 2. Build Setup
+- Gradle version catalog (`libs.versions.toml`), stable and mutually compatible versions only (no alpha/beta): current stable AGP, Kotlin 2.x with `org.jetbrains.kotlin.plugin.compose` and `kotlin.plugin.serialization`, Compose BOM, `androidx.glance:glance-appwidget` (NOT glance-material3), DataStore preferences, WorkManager, appcompat, OkHttp, kotlinx-serialization-json, kotlinx-coroutines, JUnit4, coroutines-test, MockWebServer. Gradle wrapper must exist.
+- JVM target 17, compileSdk 35, minSdk 26, targetSdk 35, package `ua.dazhboh.widget`. Kotlin, Jetpack Compose (Material 3) for the app, Jetpack Glance for the widget, DataStore, WorkManager, AlarmManager. No Firebase, no accounts, no backend.
+- Unit tests are pure JVM (no Android framework, no Robolectric). Parser, interval logic, countdown, change detection, DND and the UI-state mapper are plain Kotlin classes taking `Clock`/`Instant` parameters; never call `System.currentTimeMillis()` directly.
+
+## 3. Known Pitfalls to Avoid
+- Glance: no GlanceTheme, no isSystemInDarkTheme; use `ColorProvider(Color(...))` with fixed hex values. Glance has no Canvas and no overlay: build bars from `Row` of weighted `Box` elements. `SizeMode.Responsive` with explicit `DpSize` breakpoints for 2x2, 4x2, 4x3. `appwidget-provider` XML: `targetCellWidth=2`, `targetCellHeight=2`, minResizeWidth/minResizeHeight so it can be resized to 4x2 and 4x3, `resizeMode="horizontal|vertical"`, `updatePeriodMillis="0"`. `actionStartActivity` for tap. Rounded corners via `cornerRadius` with a drawable-background fallback for API < 31. Cap font sizes and set `maxLines` so system font scale up to 200% does not overflow; add `contentDescription`. Launcher grids differ, so define sizes through ranges, not exact pixels.
+- Text sizes: keep the proportions of the mockups (large interval about 1.9x base text, large countdown about 2x base, capsule and rows about 1x). Base text about 10-11sp in the minimum 2x2; never go below 10sp; if space is short, reduce paddings and gaps first. The long row "Далі Графік не сформований" is shown at about 0.92x base on one line (maxLines = 1).
+- The Compose dashboard and the Glance widget MUST use the SAME plain `WidgetUiState` mapper (section 7); only rendering differs.
+- AlarmManager: `setAndAllowWhileIdle` for the 5-minute redraw; `setExactAndAllowWhileIdle` only for interval boundaries and reminders. On Android 12+ check `canScheduleExactAlarms()`; if not granted, fall back to inexact and show a status line in settings with a button to `ACTION_REQUEST_SCHEDULE_EXACT_ALARM`. Declare `SCHEDULE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED`, `POST_NOTIFICATIONS`, `INTERNET`, `ACCESS_NETWORK_STATE`. Reschedule on BOOT_COMPLETED and MY_PACKAGE_REPLACED.
+- Do not fetch, schedule WorkManager jobs or alarms until name, region and queue are saved.
+- Language: `AppCompatDelegate.setApplicationLocales` or equivalent, resolved through one string helper so widget and notifications follow the chosen language too. Ukrainian is the default `values/strings.xml`, English in `values-en`.
+- Networking: wrap every call in try/catch; Workers never crash; `Result.retry()` only for transient failures. Parse defensively (`ignoreUnknownKeys = true`, nullable fields; missing queue key = no schedule).
+- Time: the app is Ukraine-only. ALL time logic uses `ZoneId.of("Europe/Kyiv")` regardless of device zone; no time-zone UI. Never assume 24-hour days: map slot index to local wall-clock `LocalTime`, then to `ZonedDateTime`; DST days have 46 or 50 half-hour slots and must not crash or shift intervals.
+- Unknown slot values (anything except confirmed ON and OFF): treat as UNKNOWN, render neutral gray, never as "light on". If the JSON does not look like the expected structure, show "Джерело змінило формат", keep cached data, never display fabricated data.
+- Cached data is stored with its calendar date (Kyiv). After midnight, yesterday's "tomorrow" becomes today's; stale days are dropped.
+
+## 4. Data Sources & Networking (real data only)
+- All schedule data comes ONLY from real sources found in the repo: its normalized artifacts (which aggregate DTEK, YASNO and oblenergo data) as primary, and YASNO public API as backup where the repo's YASNO code shows it applies (region/DSO IDs confirmed from the repo, not memory). Do NOT add Ukrenergo or any other source unless the repo itself uses it; if the repo exposes an emergency/Ukrenergo flag, use that flag. YASNO covers only some cities; for regions without backup set `backupUrl` to null and say so in the README.
+- Never scrape dtek-dnem.com.ua. No mock or sample data in release builds; simulated data exists only in the debug screen (section 5).
+- Confirm from the real files: raw URLs per region, JSON schema, queue keys (e.g. "4.2"), half-hour slot values (confirm 1 = ON, 2 = OFF and list any other values found), emergency flags.
+- All supported regions and queues in `assets/sources.json` (region -> primaryUrl, backupUrl|null, format, queues), editable without code changes.
+- OkHttp with ETag / If-None-Match, 10 s timeout, 3 retries, fallback to backup when available, last good data cached in DataStore. "дані застаріли" marker if cache is older than 30 minutes. The manual refresh bypasses ETag and cache.
+
+## 5. App UI, Dashboard & Settings
+- Starts empty (no name, region, queue; language = "Системна"). Until the address is saved: the dashboard area shows the NOT_CONFIGURED card ("Налаштуйте Дажбог"), "Зберегти" is disabled until name, region and queue are set, "Оновити" is inactive, and the widget shows the NOT_CONFIGURED look (section 6) and opens the app on tap.
+- Header: "Дажбог", subtitle "Графіки відключень світла по всій Україні", and ONE refresh button "Оновити" (refresh icon, amber #F5A623 pill) which is the ONLY manual-refresh control in the whole app (there is NO "Оновити зараз" button anywhere). It starts the one-time WorkManager fetch with ETag/cache bypass, shows a loading state, then shows the latest schedule or an explicit state ("Графіків немає" / "Графік скасовано"); on network failure show an error and keep cached data.
+- Top live dashboard (once configured): the full 4x3 widget layout with live data, header line "Дажбог · черга X.Y" and the address name at the top right, then settings below.
+- Settings (Compose, M3, warm yellow style; screen background #FFF6D6 with border #E8D28A, cards #FFFDF2 with border #F0CB63, inputs white with border #E8D28A, accent #F5A623, text #3A2A00, muted #8A6F25):
+  - "Розташування": text field "Назва", dropdown "Регіон" (all regions), "Черга" chips generated from the region's queues (selected chip filled #F5A623), hint "Свою чергу можна дізнатися за адресою на сайті обленерго". Changing region resets the queue.
+  - "Сповіщення": toggle "Новий або змінений графік" ("Коли вийде графік на завтра або зміниться сьогоднішній"); toggle "Нагадувати перед вимкненням та увімкненням" ("Щоб устигнути все зарядити") + selector "За скільки хвилин нагадати" 5/10/15/30 (segmented, default 15); toggle "Не турбувати" ("Без сповіщень у цей час") with start/end time pickers (default 23:00-07:00, persisted); permission status lines: "Сповіщення дозволені"/"Сповіщення вимкнені" (button to system settings), "Точні будильники дозволені"/not granted (button to request), and a battery hint "Вимкніть економію батареї для Дажбога" with a button "Відкрити" to battery-optimization settings.
+  - "Мова": segmented Системна / Українська / English.
+  - A single full-width "Зберегти" button at the bottom (amber #F5A623).
+  - Footer: "Оновлено: дд.мм гг:хх", data-source info (open project UA-power-outages-monitor, data from DTEK, YASNO and regional operators; MIT license credit to its author), disclaimer "Дажбог не пов'язаний із ДТЕК, YASNO, обленерго чи Укренерго", app version.
+- First save or any change of region/queue: clear cache, schedule hashes and alarms for the old address, fetch fresh data, and treat that first successful fetch as the BASELINE: it must NOT trigger any notification.
+- Debug-only simulation screen (visible only when `BuildConfig.DEBUG`): choose a state (power on, power off, emergency, no schedule, end of day with same state tomorrow, tomorrow not published, not configured, unknown/format changed) and feed a fixed fake schedule through the same mapper, no network. Add `@Preview` composables for every state and size (2x2, 4x2, 4x3). Keep it small.
+
+## 6. Widget
+Default size is ALWAYS 2x2 and visually square; resizable to 4x2 and 4x3. All 2x2 content must fit the square without clipping.
+Layout, top to bottom, in the 2x2 (reference images 01 and 02):
+1. Top row: status capsule (rounded pill: state dot + state text) on the left, state icon on the right (bulb, or warning triangle in EMERGENCY).
+2. "Зараз" row (state dot + label) and, directly under it, the large current interval, e.g. "06:00–12:30".
+3. "Далі <interval>" row with the state dot of that interval.
+4. Countdown label ("до вимкнення" / "до увімкнення" / "до кінця доби") and the large countdown, e.g. "2 год 0 хв" (units smaller, hours hidden when 0).
+5. Progress bar with a white round thumb at the end of the fill.
+6. "Оновлено о HH:MM".
+Spacing is distributed evenly (space-between) inside the square.
+- 4x2 (image 02): two columns. Left: capsule, "Зараз" row, current interval (about 0.85x of the 2x2 large size). Right (top): "Дажбог · черга X.Y" right-aligned muted; "Далі · зі світлом/без світла" row with dot; next interval large; "до вимкнення/увімкнення" + countdown inline in bold. Bottom: full-width progress bar and "Оновлено о HH:MM".
+- 4x3 (image 02): the 4x2 content plus, below the progress bar, the 24h timeline strip (7.4), then "Сьогодні: …" and "Завтра: …" lines (7.5) and "Оновлено о HH:MM". In EMERGENCY (image 02): full-width capsule "Зараз — екстрені відключення" with the warning icon at the right; two columns: left "За графіком" + muted large interval, right "Дажбог · черга X.Y" and "Далі <interval>"; then the text "Графіки не діють" (about 1.5x base) instead of the countdown, gray bar with gray thumb, the strip (marker pill gray), the two text lines, "Оновлено".
+- Palettes (colors depend ONLY on state, never on system theme):
+  - OFF: bg #1C1D33, border #4A4E78, text white, muted #9AA0D0, capsule #4A2630 (text #FFC9CB) + red dot #FF5A5F, text "Світла немає", dim gray bulb (#5A5F94 with ring #9AA0D0, base #9AA0D0), progress bar amber #FFC83D on track #33365A, countdown color #FFC83D.
+  - ON: bg #FFEFB8, border #F0CB63, text #3A2A00, muted #8A6F25, capsule #D9F5E3 (text #14532D) + green dot #2FB36B, text "Світло є", glowing yellow bulb #FFC83D (halo #FFE08A, ring #F5A623, base #BFA46A), bar #F5A623 on track #F3D98A.
+  - EMERGENCY: bg #E5E7EB, border #9CA3AF, text #1F2937, muted #4B5563, capsule #FEE2E2 (text #7F1D1D) + red dot #FF5A5F with exact text "Зараз — екстрені відключення" (2x2 capsule text slightly smaller, about 0.86x), gray warning icon #6B7280 instead of a bulb, bar #9CA3AF on track #CBD0D7. 2x2 layout: first row "За графіком" (not "Зараз"), large interval in muted dark gray #374151, "Далі <interval>" row, then the text "Графіки не діють" (about 1.35x base) instead of the countdown block, gray bar with gray thumb border, "Оновлено". No countdown label in 2x2.
+  - NOT_CONFIGURED (first launch): same neutral gray card as EMERGENCY (#E5E7EB / #9CA3AF), centered gray bulb icon (#6B7280, about 48dp), text "Налаштуйте Дажбог" (about 1.35x base, medium weight), hint "Торкніться, щоб відкрити" muted. Tap opens the app.
+  - NO_DATA / UNKNOWN: same neutral gray palette, capsule text "Графіка ще немає" (or "Джерело змінило формат").
+- Edge-case 2x2 examples that must render exactly like the references:
+  - End of day, same state tomorrow (now 23:54, ON): capsule "Світло є", "Зараз 23:30–00:00" (green dot), "Далі 00:00–24:00" (green dot), label "до кінця доби", countdown "6 хв", bar about 80%.
+  - Tomorrow not published (now 18:10, ON): "Зараз 16:30–00:00", row "Далі Графік не сформований" with GRAY dot #9CA3AF (no interval), label "до кінця доби", countdown "5 год 50 хв", bar about 22%.
+
+## 7. Single source of truth: WidgetUiState and how every visual element depends on real schedule data
+All widget and dashboard visuals are produced by ONE pure function mapToUiState(schedule: ScheduleBundle, emergency: Boolean, now: Instant, zone: Europe/Kyiv): WidgetUiState, fed ONLY by parsed real data (DTEK/YASNO/oblenergo via the repo artifacts, YASNO backup). Nothing in the UI may be hard-coded or derived outside this state. WidgetUiState is a data class with these fields:
+  kind: State (ON, OFF, EMERGENCY, UNKNOWN, NO_DATA, NOT_CONFIGURED);
+  palette: Palette (chosen ONLY from kind, section 6);
+  current: DisplayInterval? (day-bounded interval containing now, or the reference interval in EMERGENCY);
+  next: NextInfo (Interval(state, start, end) or NotPublished);
+  countdown: Countdown? (hours, minutes, label);
+  progress: Float (0f..1f);
+  dayStrip: List<StripSegment> (today's pills);
+  markerFraction: Float (0f..1f, position of "now" on the strip);
+  markerTimeLabel: String ("HH:mm" Kyiv);
+  todayLine: String, tomorrowLine: String;
+  updatedAt: String, stale: Boolean.
+7.1 Intervals: merge consecutive same-state half-hour slots into intervals WITHIN one calendar day (Kyiv); never merge across midnight for display. An interval ending at the end of the day is displayed with end "00:00"; an interval covering the whole day is displayed "00:00–24:00".
+7.2 Current/next:
+- current = today's interval containing now. next = the next interval in chronological order, even if its state equals the current one (end of day: tomorrow's first interval; all-day today: tomorrow's first interval). If tomorrow is not published: NotPublished, rendered as "Графік не сформований" with a gray dot (#9CA3AF).
+- Dot color is ALWAYS the real power state of the interval next to it: green #2FB36B = ON, red #FF5A5F on dark/gray cards and #E5484D on the light ON card = OFF, gray #9CA3AF = unknown/no data. Applies to "Зараз", "За графіком", "Далі" and the capsule dot. Never by position or theme. The capsule text, bulb, card palette and bar colors follow kind, which is the state of current (or EMERGENCY when the emergency flag is set, which overrides everything).
+- Row wording: in 2x2 "Далі <interval>"; in 4x2/4x3 and the dashboard "Далі · зі світлом <interval>" / "Далі · без світла <interval>" (the 4x2 right column puts the interval on its own large line).
+7.3 Countdown and progress bar (the top bar with the thumb):
+- Countdown counts down to the next REAL state change in the published data (not to midnight, unless midnight is the change). Label "до вимкнення" when current is ON, "до увімкнення" when OFF. Remaining time is rounded UP to whole minutes; format "X год Y хв", hours hidden when 0. If no state change is known (light stays on through the end of today and tomorrow is all-day ON or unpublished), label "до кінця доби" with the time left until 00:00. In EMERGENCY the countdown is replaced by "Графіки не діють".
+- progress = clamp((now - current.start) / (current.end - current.start), 0, 1) using real instants of the displayed (day-bounded) interval; DST-safe because it uses Instants. Bar fill width = progress; the white round thumb sits at the end of the fill; the thumb's border color equals the bar color of the current palette (OFF amber #FFC83D, ON orange #F5A623, EMERGENCY/UNKNOWN gray #9CA3AF). Track and fill colors come from the palette too.
+7.4 24-hour timeline strip (exact design as shown in the 4x3 dashboard of image 03 and the 4x3 widget of image 02; used in the 4x3 widget and the dashboard):
+- One rounded pill per merged same-state interval of TODAY (not one continuous bar), positioned and sized proportionally to real start/end times (use real day length, 23/24/25 h); ~4dp gap between neighboring pills; pill height ~14dp, fully rounded.
+- Colors by real state: ON green #2FB36B, OFF red #E5484D, UNKNOWN gray #9CA3AF. Pills fully in the past (end <= now) are faded (~38% alpha); the current interval and all future pills are fully saturated. The current pill is visually split by the marker but remains one interval.
+- Marker ("current bubble"): white circle (~22dp, larger than the bar) with a 2dp light gray border (#DAD5C4), centered vertically on the strip at markerFraction = (now - startOfDay) / dayLength. Under it, a dark pill (#3A2A00, white text 12sp medium, fully rounded) with markerTimeLabel = current Kyiv time "HH:mm"; it covers the "12" label when they overlap. In EMERGENCY the strip stays visible with the same pills, the marker pill becomes gray #4B5563 and hour labels use the muted gray.
+- Hour labels under the strip in the palette's muted color: 00, 06, 12, 18, 24.
+- Glance: build from a Row of weighted Boxes (weights = durations in minutes, spacer Boxes for gaps, current interval split into two weighted boxes around the marker spot); marker and time pill from a second Row with weighted spacers. The Compose dashboard uses the same proportions.
+7.5 Text lines: "Сьогодні: <outage intervals>" lists today's OFF intervals (e.g. "Сьогодні: 02:00–06:00, 12:30–16:30"); whole day ON: "Сьогодні: світло весь день"; whole day OFF: "Сьогодні: без світла весь день"; "Завтра: <outage intervals>" or "Завтра: Графік не сформований" when not published. No schedule at all: "Графіка ще немає".
+7.6 Refresh cadence: state is recomputed from cached data on every redraw (every 5 minutes and at interval boundaries), so progress, thumb, marker position, time pill, countdown, faded/saturated pills and colors always match real data and the current time. Tapping the widget opens the app.
+
+## 8. Refresh & Notifications
+- WorkManager periodic every 15 min plus one-time work for the "Оновити" button. Widget redraw every 5 min and at interval boundaries (section 3 alarm rules). README states: network data refreshes at most every 15 min, display and countdown recalculate every 5 min, change-detection latency up to ~15 min.
+- Local notifications only. Separate channels with sensible importance. Request POST_NOTIFICATIONS on Android 13+. Deduplicate by comparing a hash of each day's stored schedule; never notify if nothing changed. Suppress ALL notifications while "Не турбувати" is active and current Kyiv time is inside the window (handle midnight crossing). Outside quiet hours notify ONLY on:
+  1. Schedule changed or new day appeared (if toggle on): "Графік оновився, час відключення: 00:00-03:00; 12:30-15:00" (all outage intervals of the affected day, separated by "; ").
+  2. Schedule cancelled: "Графік скасовано".
+  3. Emergency outages declared: "Екстрені відключення — графік може не діяти".
+  4. Emergency outages ended: "Екстрені відключення завершено — графік діє".
+  5. N minutes before a REAL state change (reminders toggle on), via exact alarms cancelled and rescheduled on every schedule update, only if the schedule is valid and no emergency is active: "Через 15 хв відключення світла (до 16:30)" / "Через 15 хв увімкнення світла (до 20:00)". No reminder when the state does not change at midnight.
+
+## 9. Tests (Gate A, pure JVM)
+Use real sample JSON from the repo as test resources. Cover: parser per source type, slot-to-interval merging, unknown slot values, unexpected JSON structure, midnight crossing (tomorrow published/unpublished), "Далі" with same state across midnight (green/green), all-day intervals ("00:00–24:00"), "Графік не сформований" with gray dot, countdown rounding/formatting and "до кінця доби" (6 хв at 23:54; 5 год 50 хв at 18:10 with tomorrow unpublished), progress fraction at boundaries (0 at start, 1 at end), dot/palette mapping per state including NOT_CONFIGURED and NO_DATA, emergency override, strip pills (positions, gaps, faded past vs saturated current/future, markerFraction, marker label), DST days (46/50 slots), change-detection hash, baseline first fetch (no notification), date-keyed cache rollover after midnight, DND window crossing midnight (23:00-07:00).
+
+## 10. Stages
+1. Clone and inspect, write data layer (`assets/sources.json`, parser, interval/DST/midnight/emergency logic, change detection, DND helper, `WidgetUiState` mapper) + tests, update PROGRESS.md, Gate A.
+2. Compose UI (4x3 live dashboard, settings, NOT_CONFIGURED state, permission statuses, DataStore, debug simulation screen, previews). No Gradle run.
+3. Glance widget (2x2, 4x2, 4x3, all palettes and edge cases, strip, bars), static review, Gate B.
+4. WorkManager, AlarmManager, receivers, DND-aware notifications. No Gradle run.
+5. README (local build `./gradlew assembleDebug`, how to install the APK via adb or by copying it to the phone, 15-min vs 5-min cadence, battery-optimization note, regions without backup source, credit to UA-power-outages-monitor), static review, Gate C.
+Finish by giving the path of the built APK (`app/build/outputs/apk/debug/app-debug.apk`) and a short list of anything you could not verify.

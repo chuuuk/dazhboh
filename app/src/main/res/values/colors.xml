@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_bg">#FFF6D6</color>
+    <color name="app_bg_cream">#FFF6D6</color>
+    <color name="bg_screen">#FFF6D6</color>
+    <color name="border_screen">#E8D28A</color>
+    <color name="bg_card">#FFFDF2</color>
+    <color name="border_card">#F0CB63</color>
+    <color name="accent_amber">#F5A623</color>
+    <color name="text_dark">#3A2A00</color>
+    <color name="text_muted">#8A6F25</color>
+</resources>

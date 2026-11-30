@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="36dp"
+    android:viewportWidth="36"
+    android:viewportHeight="36">
+    <!-- Subtle outer rim for visual balance with ON bulb -->
+    <path
+        android:fillColor="#3A3D68"
+        android:pathData="M18,1.5 A14,14 0 1,0 18,29.5 A14,14 0 1,0 18,1.5 Z" />
+    <!-- Dim indigo bulb -->
+    <path
+        android:fillColor="#5A5F94"
+        android:strokeColor="#9AA0D0"
+        android:strokeWidth="1.6"
+        android:pathData="M18,4.5 A11,11 0 1,0 18,26.5 A11,11 0 1,0 18,4.5 Z" />
+    <!-- Bulb base -->
+    <path
+        android:fillColor="#9AA0D0"
+        android:pathData="M12.5,28.5 L23.5,28.5 Q24.5,28.5 24.5,29.5 L24.5,32.5 Q24.5,34 23,34 L13,34 Q11.5,34 11.5,32.5 L11.5,29.5 Q11.5,28.5 12.5,28.5 Z" />
+</vector>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="36dp"
+    android:height="36dp"
+    android:viewportWidth="36"
+    android:viewportHeight="36">
+    <!-- Outer halo -->
+    <path
+        android:fillColor="#FFE08A"
+        android:pathData="M18,1 A14.5,14.5 0 1,0 18,30 A14.5,14.5 0 1,0 18,1 Z" />
+    <!-- Glowing yellow bulb -->
+    <path
+        android:fillColor="#FFC83D"
+        android:strokeColor="#F5A623"
+        android:strokeWidth="1.6"
+        android:pathData="M18,5 A10.5,10.5 0 1,0 18,26 A10.5,10.5 0 1,0 18,5 Z" />
+    <!-- Bulb base -->
+    <path
+        android:fillColor="#BFA46A"
+        android:pathData="M12.5,28 L23.5,28 Q24.5,28 24.5,29 L24.5,32.5 Q24.5,34 23,34 L13,34 Q11.5,34 11.5,32.5 L11.5,29 Q11.5,28 12.5,28 Z" />
+</vector>

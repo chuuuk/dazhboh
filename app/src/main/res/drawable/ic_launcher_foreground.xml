@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft warm halo strictly inside the 66dp safe zone (center 54,54, r<=29) -->
+    <path
+        android:fillColor="#FFE08A"
+        android:pathData="M54,25 A23,23 0 1,0 54,71 A23,23 0 1,0 54,25 Z" />
+
+    <!-- Glowing amber/gold lightbulb glass silhouette -->
+    <path
+        android:fillColor="#FFC83D"
+        android:strokeColor="#F5A623"
+        android:strokeWidth="2.2"
+        android:strokeLineJoin="round"
+        android:pathData="M54,29 C44.06,29 36,37.06 36,47 C36,53.2 39.2,58.65 44,61.85 L44,66.5 C44,67.6 44.9,68.5 46,68.5 L62,68.5 C63.1,68.5 64,67.6 64,66.5 L64,61.85 C68.8,58.65 72,53.2 72,47 C72,37.06 63.94,29 54,29 Z" />
+
+    <!-- Subtle top-left glass highlight -->
+    <path
+        android:strokeColor="#FFF6D6"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M42.5,45 C42.5,39.5 46.8,35.2 52,34.8" />
+
+    <!-- Crisp filament inside bulb -->
+    <path
+        android:strokeColor="#F5A623"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M49.5,65 L49.5,54.5 L52,51.5 L54,54 L56,51.5 L58.5,54.5 L58.5,65" />
+
+    <!-- Screw base body -->
+    <path
+        android:fillColor="#3A2A00"
+        android:pathData="M45,70.5 L63,70.5 C63.8,70.5 64.5,71.2 64.5,72 L64.5,77.5 C64.5,78.9 63.4,80 62,80 L46,80 C44.6,80 43.5,78.9 43.5,77.5 L43.5,72 C43.5,71.2 44.2,70.5 45,70.5 Z" />
+
+    <!-- Base ribs -->
+    <path
+        android:strokeColor="#8A6F25"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round"
+        android:pathData="M46.5,73.5 L61.5,73.5 M46.5,76.8 L61.5,76.8" />
+
+    <!-- Bottom contact tip -->
+    <path
+        android:fillColor="#3A2A00"
+        android:pathData="M49,80 L59,80 L57.5,82.5 C57.1,83.1 56.4,83.5 55.7,83.5 L52.3,83.5 C51.6,83.5 50.9,83.1 50.5,82.5 Z" />
+
+</vector>
