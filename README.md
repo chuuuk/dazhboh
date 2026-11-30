@@ -1,6 +1,6 @@
 <div align="center">
 
-# ☀️ Дажбог (Dazhboh)
+# <img src="docs/images/dazhboh_logo.svg" alt="Дажбог" width="44" height="44" align="absmiddle" /> Дажбог (Dazhboh)
 
 **Android-додаток і віджет домашнього екрана для відстеження графіків відключень світла в Україні**
 
