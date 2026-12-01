@@ -2,6 +2,8 @@ name: Release Verification & Publish
 
 on:
   push:
+    branches:
+      - "main"
     tags:
       - "v*"
   workflow_dispatch:
@@ -69,7 +71,7 @@ jobs:
           fi
 
       - name: Build signed release APK (when CI secrets configured)
-        if: steps.signing.outputs.enabled == 'true'
+        if: steps.signing.outputs.enabled == 'true' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
         shell: bash
         env:
           DAZHBOH_KEYSTORE_BASE64: ${{ secrets.DAZHBOH_KEYSTORE_BASE64 }}
@@ -85,7 +87,7 @@ jobs:
           ls -lh "apk/dazhboh-${{ steps.meta.outputs.version_name }}.apk"
 
       - name: Create or update GitHub Release with signed APK (when CI secrets configured)
-        if: steps.signing.outputs.enabled == 'true'
+        if: steps.signing.outputs.enabled == 'true' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
