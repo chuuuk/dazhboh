@@ -195,22 +195,23 @@ class AppUpdateTest {
         )
         val dummyFile = File("dazhboh-1.1.9.apk")
 
-        // NO_UPDATE states -> outlined pill with "Остання версія додатку ✔️" / "Latest app version ✔️"
+        // NO_UPDATE states -> transparent outlined pill with green check vector + emoji-free label
         assertEquals(UpdateButtonStyle.NO_UPDATE, AppUpdateUiState.Idle.toButtonStyle())
         assertEquals(UpdateButtonStyle.NO_UPDATE, AppUpdateUiState.Checking.toButtonStyle())
-        assertEquals(UpdateButtonStyle.NO_UPDATE, AppUpdateUiState.UpToDate("1.1.8").toButtonStyle())
+        assertEquals(UpdateButtonStyle.NO_UPDATE, AppUpdateUiState.UpToDate("1.1.9").toButtonStyle())
         assertEquals(UpdateButtonStyle.NO_UPDATE, AppUpdateUiState.Error("Offline").toButtonStyle())
 
-        val upToDatePres = AppUpdateUiState.UpToDate("1.1.8").toButtonPresentation()
+        val upToDatePres = AppUpdateUiState.UpToDate("1.1.9").toButtonPresentation()
         assertEquals(UpdateButtonStyle.NO_UPDATE, upToDatePres.style)
         assertEquals(UpdateButtonLabelKey.LATEST_VERSION, upToDatePres.labelKey)
         assertFalse(upToDatePres.showSyncIcon)
+        assertTrue(upToDatePres.showCheckIcon)
         assertEquals(
-            "Остання версія додатку ✔️",
+            "Остання версія додатку",
             UpdateButtonLabels.resolveStaticLabel(upToDatePres.labelKey, isEnglish = false)
         )
         assertEquals(
-            "Latest app version ✔️",
+            "Latest app version",
             UpdateButtonLabels.resolveStaticLabel(upToDatePres.labelKey, isEnglish = true)
         )
 
@@ -218,12 +219,14 @@ class AppUpdateTest {
         assertEquals(UpdateButtonStyle.NO_UPDATE, idlePres.style)
         assertEquals(UpdateButtonLabelKey.LATEST_VERSION, idlePres.labelKey)
         assertFalse(idlePres.showSyncIcon)
+        assertTrue(idlePres.showCheckIcon)
 
         // UPDATE_AVAILABLE states -> solid orange pill with "Доступне оновлення додатку" + sync icon
         val availablePres = AppUpdateUiState.Available(sampleRelease).toButtonPresentation()
         assertEquals(UpdateButtonStyle.UPDATE_AVAILABLE, availablePres.style)
         assertEquals(UpdateButtonLabelKey.UPDATE_AVAILABLE, availablePres.labelKey)
         assertTrue(availablePres.showSyncIcon)
+        assertFalse(availablePres.showCheckIcon)
         assertEquals(
             "Доступне оновлення додатку",
             UpdateButtonLabels.resolveStaticLabel(availablePres.labelKey, isEnglish = false)

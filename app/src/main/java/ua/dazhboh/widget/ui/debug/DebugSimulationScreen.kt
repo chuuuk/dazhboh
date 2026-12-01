@@ -50,8 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -113,6 +113,14 @@ private data class ChangelogRelease(
 )
 
 private val changelogReleasesUk = listOf(
+    ChangelogRelease(
+        version = "v1.1.9",
+        tag = null,
+        bullets = listOf(
+            "Оновлено кнопку перевірки оновлень у футері: прозорий фон у тон екрана, мінімалістична зелена векторна галочка (як у заголовках спойлерів) та чистий підпис «Остання версія додатку» без емодзі.",
+            "Оптимізовано плавність інтерфейсу та рендерингу: ізольовано анімацію кнопки «Оновити» у графічному шарі, прибрано конфлікт анімацій у спойлерах налаштувань, перенесено зсув маркерів шкали на фазу розміщення та усунено зайві повторні оновлення стану."
+        )
+    ),
     ChangelogRelease(
         version = "v1.1.8",
         tag = null,
@@ -288,6 +296,14 @@ private val changelogReleasesUk = listOf(
 )
 
 private val changelogReleasesEn = listOf(
+    ChangelogRelease(
+        version = "v1.1.9",
+        tag = null,
+        bullets = listOf(
+            "Refined the footer update pill when up to date: transparent background matching the screen, minimalist green vector checkmark matching Settings spoiler headers, and clean emoji-free \"Latest app version\" label.",
+            "Improved UI smoothness and performance: isolated the Refresh icon spin in its own graphics layer, removed competing accordion height animations, moved timeline/progress marker offsets to placement phase, and deduplicated redundant state and update-check emissions."
+        )
+    ),
     ChangelogRelease(
         version = "v1.1.8",
         tag = null,
@@ -1296,7 +1312,7 @@ private fun DebugAccordionCard(
                 tint = TextDark,
                 modifier = Modifier
                     .size(22.dp)
-                    .rotate(chevronRotation)
+                    .graphicsLayer { rotationZ = chevronRotation }
             )
         }
 

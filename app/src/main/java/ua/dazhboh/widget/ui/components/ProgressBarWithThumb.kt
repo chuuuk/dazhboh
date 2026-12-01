@@ -18,7 +18,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+
+private val ProgressBarShape = RoundedCornerShape(4.dp)
 
 @Composable
 fun ProgressBarWithThumb(
@@ -49,7 +52,7 @@ fun ProgressBarWithThumb(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(barHeight)
-                .background(trackColor, RoundedCornerShape(barHeight / 2))
+                .background(trackColor, ProgressBarShape)
         )
 
         // Fill
@@ -58,16 +61,16 @@ fun ProgressBarWithThumb(
             Box(
                 modifier = Modifier
                     .size(width = fillWidth, height = barHeight)
-                    .background(fillColor, RoundedCornerShape(barHeight / 2))
+                    .background(fillColor, ProgressBarShape)
             )
         }
 
-        // Thumb at end of fill
+        // Thumb at end of fill (placement-phase offset avoids recomposing the thumb Box each frame)
         val thumbOffset = (fillWidth - thumbSize / 2)
             .coerceIn(0.dp, (totalWidth - thumbSize).coerceAtLeast(0.dp))
         Box(
             modifier = Modifier
-                .offset(x = thumbOffset)
+                .offset { IntOffset(thumbOffset.roundToPx(), 0) }
                 .size(thumbSize)
                 .background(Color.White, CircleShape)
                 .border(2.5.dp, thumbBorderColor, CircleShape)

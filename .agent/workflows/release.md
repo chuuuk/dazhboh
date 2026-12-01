@@ -1,146 +1,83 @@
 ---
-description: Automated release pipeline for Dazhboh (Дажбог) — version bump, signed APK build, README badge update, git push, and GitHub Release creation with Ukrainian release notes.
+description: Mandatory automated release pipeline for Dazhboh (Дажбог) v1.1.9+ — version bump, UK/EN changelog entries, unit tests & signed APK build, apksigner verification, automatic README sync, git push + tag, and GitHub Release publishing via scripts/publish-release.ps1.
 ---
 
-# Release Workflow — Дажбог (Dazhboh)
+# Mandatory Release Workflow — Дажбог (Dazhboh)
 
-Виконуйте кроки послідовно для підготовки та публікації нового релізу в репозиторії `https://github.com/chuuuk/dazhboh`.
+> **MANDATORY POLICY (v1.1.9 and all future releases):**
+> For **every** release/update build in `https://github.com/chuuuk/dazhboh`, the agent **MUST** complete all steps below — including automatically running `scripts/publish-release.ps1` to sync `README.md`, commit & push changes + tag `v<versionName>`, and publish the signed `.apk` to GitHub Releases — **unless the user explicitly requests a local-only build**.
 
-> **Швидкий автоматичний запуск (Windows PowerShell):** після оновлення версії в `app/build.gradle.kts` та списку змін у `DebugSimulationScreen.kt` достатньо виконати:
-> ```powershell
-> .\scripts\publish-release.ps1 -DryRun   # перевірка без змін
-> .\scripts\publish-release.ps1           # тести, збірка, apksigner, синк README, push і gh release
-> ```
-> Детальний опис параметрів (`-SkipBuild`, `-SyncOnly`, `-SkipPush`) — у `scripts/README.md`.
+## 1. Pre-flight Checks
 
-## 1. Перевірка передумов (Pre-flight)
-
-1. Переконайтеся, що робоче дерево чисте і ви перебуваєте на гілці `main`:
-   ```bash
-   git status
+1. Confirm you are on `main` with valid GitHub CLI auth and local signing files (`dazhboh-release.jks`, `keystore.properties` — both ignored by `.gitignore`):
+   ```powershell
    git branch --show-current
-   git pull --ff-only origin main
-   ```
-2. Перевірте авторизацію GitHub CLI:
-   ```bash
    gh auth status
    ```
-3. Переконайтеся, що локально присутні файли підпису релізу (ігноруються `.gitignore`):
-   - `dazhboh-release.jks`
-   - `keystore.properties` (або змінні середовища `DAZHBOH_KEYSTORE_PASS`, `DAZHBOH_KEY_ALIAS`, `DAZHBOH_KEY_PASS`).
 
-## 2. Оновлення версії (`versionCode` та `versionName`)
+## 2. Bump Version (`app/build.gradle.kts`)
 
-1. Відкрийте `app/build.gradle.kts` та у блоці `android.defaultConfig`:
-   - Збільште `versionCode` на `+1` (наприклад, `17` → `18`).
-   - Оновіть `versionName` за SemVer (наприклад, `"1.1.6"` → `"1.1.7"`).
-2. *(Опціонально, рекомендовано)* Додайте новий запис релізу на початок списків `changelogReleasesUk` та `changelogReleasesEn` у `app/src/main/java/ua/dazhboh/widget/ui/debug/DebugSimulationScreen.kt`, щоб історія змін у «Лабораторії» збігалася з релізом.
+Update `android.defaultConfig` in `app/build.gradle.kts`:
+- Increment `versionCode` by `+1` (e.g., `20` → `21`).
+- Set `versionName` using SemVer (e.g., `"1.1.9"` → `"1.2.0"`).
 
-## 3. Тести та збірка підписаного Release APK
+*(Note: `strings.xml` uses `Версія %1$s` / `Version %1$s` with `BuildConfig.VERSION_NAME`, so UI version strings update automatically.)*
 
-Запустіть усі unit-тести та зберіть підписаний release APK (задача `assembleRelease` автоматично копіює підписаний APK у `apk/dazhboh-<VERSION>.apk`):
+## 3. Add Structured UK/EN Changelog Entries (`DebugSimulationScreen.kt`)
 
-**macOS / Linux:**
-```bash
-./gradlew testDebugUnitTest assembleRelease
+**REQUIRED:** Add the new version at the **top** of both `changelogReleasesUk` and `changelogReleasesEn` in `app/src/main/java/ua/dazhboh/widget/ui/debug/DebugSimulationScreen.kt` using the **exact** structure below so `scripts/publish-release.ps1` automatically extracts the Ukrainian bullets for `README.md` and GitHub Release notes:
+
+```kotlin
+    ChangelogRelease(
+        version = "vX.Y.Z",
+        tag = null,
+        bullets = listOf(
+            "Перший пункт змін українською мовою.",
+            "Другий пункт змін українською мовою."
+        )
+    ),
 ```
 
-**Windows (PowerShell):**
+And mirror the English bullets in `changelogReleasesEn` with the same `version = "vX.Y.Z"`.
+
+## 4. Run Unit Tests, Build Signed Release APK & Verify Signature
+
+Run with Temurin JDK 17 (`C:\Users\thefa\android_env\jdk\jdk-17.0.12+7`):
+
 ```powershell
 $env:JAVA_HOME = "C:\Users\thefa\android_env\jdk\jdk-17.0.12+7"
-.\gradlew.bat testDebugUnitTest assembleRelease
+$env:PATH = "$env:JAVA_HOME\bin;$env:PATH"
+.\gradlew.bat testDebugUnitTest assembleRelease --console=plain
 ```
 
-Переконайтеся, що файл створено та підписано коректно:
-```bash
-ls -lh apk/dazhboh-<VERSION>.apk
-```
-*(Опціонально через Android SDK `apksigner`)*:
-```bash
-apksigner verify --print-certs apk/dazhboh-<VERSION>.apk
-```
+Verify `apk/dazhboh-<versionName>.apk` exists and passes Android SDK `apksigner`:
 
-## 4. Оновлення бейджів версії в `README.md`
-
-У файлі `README.md` оновіть усі посилання на поточну версію:
-1. Статус-бейдж версії в шапці:
-   - `https://img.shields.io/badge/%D0%92%D0%B5%D1%80%D1%81%D1%96%D1%8F-v<OLD_VERSION>-F5A623?style=for-the-badge`
-   - → `https://img.shields.io/badge/%D0%92%D0%B5%D1%80%D1%81%D1%96%D1%8F-v<VERSION>-F5A623?style=for-the-badge`
-2. Приклад команди ADB у розділі «Збірка проєкту локально»:
-   - `adb install -r apk/dazhboh-<VERSION>.apk`
-
-## 5. Коміт, тег та публікація в Git
-
-Перевірте зміни, щоб жодні секрети (`*.jks`, `keystore.properties`, `local.properties`, `apk/*.apk`) не потрапили до індексу:
-
-```bash
-git status
-git add app/build.gradle.kts README.md
-# Якщо оновлювали історію змін у Лабораторії:
-# git add app/src/main/java/ua/dazhboh/widget/ui/debug/DebugSimulationScreen.kt
-
-git commit -m "chore(release): v<VERSION>"
-git tag -a "v<VERSION>" -m "Дажбог v<VERSION>"
-git push origin main
-git push origin "v<VERSION>"
-```
-
-## 6. Публікація GitHub Release із прикріпленим APK
-
-Підготуйте структуровані нотатки релізу **українською мовою** (використовуючи коміти з попереднього тегу `git log <PREV_TAG>..HEAD --oneline`) та створіть реліз через GitHub CLI:
-
-```bash
-gh release create "v<VERSION>" "apk/dazhboh-<VERSION>.apk" \
-  --repo chuuuk/dazhboh \
-  --title "Дажбог v<VERSION>" \
-  --notes "$(cat <<'EOF'
-## ✨ Що нового
-- <Опис нової функції 1>
-- <Опис нової функції 2>
-
-## 🔧 Покращення
-- <Покращення стабільності, продуктивності або UI>
-
-## 🐛 Виправлення
-- <Виправлена помилка 1>
-
-## 📲 Встановлення та оновлення
-- **Вже встановлено Дажбог?** Відкрийте додаток — оновлення з'явиться автоматично (або натисніть **«Дані» → «Перевірити оновлення»**).
-- **Перше встановлення:** завантажте файл `dazhboh-<VERSION>.apk` нижче, відкрийте його на пристрої Android 8.0+ та дозвольте встановлення з цього джерела.
-EOF
-)"
-```
-
-**Windows (PowerShell) варіант із тимчасовим файлом нотаток:**
 ```powershell
-@'
-## ✨ Що нового
-- <Опис нової функції 1>
-
-## 🔧 Покращення
-- <Покращення стабільності або UI>
-
-## 🐛 Виправлення
-- <Виправлена помилка 1>
-
-## 📲 Встановлення та оновлення
-- **Вже встановлено Дажбог?** Відкрийте додаток — оновлення з'явиться автоматично (або натисніть **«Дані» → «Перевірити оновлення»**).
-- **Перше встановлення:** завантажте файл `dazhboh-<VERSION>.apk` нижче, відкрийте його на пристрої Android 8.0+ та дозвольте встановлення з цього джерела.
-'@ | Set-Content -Encoding UTF8 release_notes.tmp.md
-
-gh release create "v<VERSION>" "apk/dazhboh-<VERSION>.apk" `
-  --repo chuuuk/dazhboh `
-  --title "Дажбог v<VERSION>" `
-  --notes-file release_notes.tmp.md
-
-Remove-Item release_notes.tmp.md
+& "C:\Users\thefa\android_env\sdk\build-tools\35.0.0\apksigner.bat" verify --verbose --print-certs "apk\dazhboh-<versionName>.apk"
 ```
 
-## 7. Перевірка після релізу
+## 5. Mandatory Automatic GitHub Sync, Push & Release Publish
 
-Переконайтеся, що GitHub Releases API повертає новий тег і пряме посилання на `.apk` (це гарантує коректну роботу вбудованого оновлювача в додатку):
+As the **mandatory final step** of every release build (unless the user explicitly requested a local-only build), run `scripts/publish-release.ps1` non-interactively with `-SkipBuild` (reusing the verified APK from Step 4):
 
-```bash
-gh release view "v<VERSION>" --repo chuuuk/dazhboh
-curl -s https://api.github.com/repos/chuuuk/dazhboh/releases/latest | grep -E '"tag_name"|"browser_download_url"'
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-release.ps1 -SkipBuild
+```
+
+*(Or run `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-release.ps1` without `-SkipBuild` to execute tests, build, verification, README sync, push, and publish in a single command.)*
+
+What this script performs automatically and non-interactively:
+1. Reads `versionName` and `versionCode` from `app/build.gradle.kts` and extracts Ukrainian changelog bullets from `DebugSimulationScreen.kt`.
+2. Enforces secret safety (`Assert-NoSecretsInGit`: aborts if any `*.jks`, `keystore.properties`, `local.properties`, or `*.apk` would be tracked/staged).
+3. Syncs `README.md` (version badge, ADB snippet, and `<!-- RELEASE_NOTES_START/END -->` block).
+4. Re-verifies `apk/dazhboh-<versionName>.apk` signature via `apksigner`.
+5. Stages, commits, creates annotated tag `v<versionName>`, and pushes `main` + tag to `origin`.
+6. Creates a new GitHub Release via `gh release create` (or updates an existing release via `gh release edit` + `gh release upload --clobber`) with structured Ukrainian release notes and the signed `.apk` attached.
+
+## 6. Post-Release Verification
+
+Confirm the release and downloadable `.apk` asset are live on GitHub (and visible to the in-app updater):
+
+```powershell
+gh release view "v<versionName>" --repo chuuuk/dazhboh
 ```

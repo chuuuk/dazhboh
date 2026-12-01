@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -45,14 +46,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -78,9 +80,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -109,11 +111,14 @@ import ua.dazhboh.widget.ui.locString
 import ua.dazhboh.widget.ui.theme.AccentAmber
 import ua.dazhboh.widget.ui.theme.CardBg
 import ua.dazhboh.widget.ui.theme.CardBorder
+import ua.dazhboh.widget.ui.theme.CheckGreen
 import ua.dazhboh.widget.ui.theme.InputBg
 import ua.dazhboh.widget.ui.theme.InputBorder
 import ua.dazhboh.widget.ui.theme.ScreenBorder
 import ua.dazhboh.widget.ui.theme.TextDark
 import ua.dazhboh.widget.ui.theme.TextMuted
+
+private val SettingsCardShape = RoundedCornerShape(20.dp)
 
 @Composable
 fun SettingsAccordionCard(
@@ -124,20 +129,18 @@ fun SettingsAccordionCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val cardShape = RoundedCornerShape(20.dp)
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(durationMillis = 220),
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "settingsChevron"
     )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(cardShape)
-            .background(CardBg, cardShape)
-            .border(1.5.dp, CardBorder, cardShape)
-            .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+            .clip(SettingsCardShape)
+            .background(CardBg, SettingsCardShape)
+            .border(1.5.dp, CardBorder, SettingsCardShape)
     ) {
         Row(
             modifier = Modifier
@@ -156,9 +159,9 @@ fun SettingsAccordionCard(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = if (isComplete) Icons.Default.Check else Icons.Default.HelpOutline,
+                    imageVector = if (isComplete) Icons.Rounded.Check else Icons.AutoMirrored.Filled.HelpOutline,
                     contentDescription = null,
-                    tint = if (isComplete) Color(0xFF2FB36B) else AccentAmber,
+                    tint = if (isComplete) CheckGreen else AccentAmber,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -168,15 +171,17 @@ fun SettingsAccordionCard(
                     tint = TextDark,
                     modifier = Modifier
                         .size(20.dp)
-                        .rotate(chevronRotation)
+                        .graphicsLayer { rotationZ = chevronRotation }
                 )
             }
         }
 
         AnimatedVisibility(
             visible = expanded,
-            enter = expandVertically(tween(240)) + fadeIn(tween(200)),
-            exit = shrinkVertically(tween(200)) + fadeOut(tween(150))
+            enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) +
+                fadeIn(tween(200, easing = FastOutSlowInEasing)),
+            exit = shrinkVertically(tween(200, easing = FastOutSlowInEasing)) +
+                fadeOut(tween(150, easing = FastOutSlowInEasing))
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 HorizontalDivider(color = ScreenBorder, thickness = 1.dp)
@@ -429,7 +434,7 @@ private fun ManualRegionQueueSection(
                 tint = TextDark,
                 modifier = Modifier
                     .size(18.dp)
-                    .rotate(chevronRotation)
+                    .graphicsLayer { rotationZ = chevronRotation }
             )
         }
 
@@ -631,7 +636,7 @@ private fun InlineYasnoAddressLookupSection(
                 tint = TextDark,
                 modifier = Modifier
                     .size(18.dp)
-                    .rotate(chevronRotation)
+                    .graphicsLayer { rotationZ = chevronRotation }
             )
         }
 

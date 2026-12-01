@@ -1,6 +1,8 @@
 # Release Publishing Scripts — Дажбог (Dazhboh)
 
-This folder contains the automated release script for syncing repository metadata, verifying the signed release APK, pushing to GitHub, and publishing the matching GitHub Release.
+This folder contains the automated, non-interactive release script for syncing repository metadata, verifying the signed release APK, pushing to GitHub, and publishing the matching GitHub Release.
+
+> **Mandatory for all builds (`v1.1.9+`):** Every release build automatically finishes by running `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\publish-release.ps1 -SkipBuild` (see `.agent/workflows/release.md`) unless a local-only build is explicitly requested.
 
 ## Quick Start (`publish-release.ps1`)
 

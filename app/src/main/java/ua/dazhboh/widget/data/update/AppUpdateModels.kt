@@ -80,6 +80,7 @@ data class UpdateButtonPresentation(
     val style: UpdateButtonStyle,
     val labelKey: UpdateButtonLabelKey,
     val showSyncIcon: Boolean,
+    val showCheckIcon: Boolean = false,
     val showSpinner: Boolean = false,
     val versionName: String? = null
 )
@@ -104,24 +105,28 @@ fun AppUpdateUiState.toButtonPresentation(): UpdateButtonPresentation = when (th
     is AppUpdateUiState.UpToDate -> UpdateButtonPresentation(
         style = UpdateButtonStyle.NO_UPDATE,
         labelKey = UpdateButtonLabelKey.LATEST_VERSION,
-        showSyncIcon = false
+        showSyncIcon = false,
+        showCheckIcon = true
     )
     AppUpdateUiState.Checking -> UpdateButtonPresentation(
         style = UpdateButtonStyle.NO_UPDATE,
         labelKey = UpdateButtonLabelKey.CHECKING,
         showSyncIcon = false,
+        showCheckIcon = false,
         showSpinner = true
     )
     is AppUpdateUiState.Available -> UpdateButtonPresentation(
         style = UpdateButtonStyle.UPDATE_AVAILABLE,
         labelKey = UpdateButtonLabelKey.UPDATE_AVAILABLE,
         showSyncIcon = true,
+        showCheckIcon = false,
         versionName = release.versionName
     )
     is AppUpdateUiState.Downloading -> UpdateButtonPresentation(
         style = UpdateButtonStyle.UPDATE_AVAILABLE,
         labelKey = UpdateButtonLabelKey.DOWNLOADING,
         showSyncIcon = false,
+        showCheckIcon = false,
         showSpinner = true,
         versionName = release.versionName
     )
@@ -129,12 +134,14 @@ fun AppUpdateUiState.toButtonPresentation(): UpdateButtonPresentation = when (th
         style = UpdateButtonStyle.UPDATE_AVAILABLE,
         labelKey = UpdateButtonLabelKey.READY_TO_INSTALL,
         showSyncIcon = true,
+        showCheckIcon = false,
         versionName = release.versionName
     )
     is AppUpdateUiState.NeedsInstallPermission -> UpdateButtonPresentation(
         style = UpdateButtonStyle.UPDATE_AVAILABLE,
         labelKey = UpdateButtonLabelKey.NEEDS_INSTALL_PERMISSION,
         showSyncIcon = false,
+        showCheckIcon = false,
         versionName = release.versionName
     )
     is AppUpdateUiState.Error -> if (release != null) {
@@ -142,20 +149,22 @@ fun AppUpdateUiState.toButtonPresentation(): UpdateButtonPresentation = when (th
             style = UpdateButtonStyle.UPDATE_AVAILABLE,
             labelKey = UpdateButtonLabelKey.RETRY_UPDATE,
             showSyncIcon = true,
+            showCheckIcon = false,
             versionName = release.versionName
         )
     } else {
         UpdateButtonPresentation(
             style = UpdateButtonStyle.NO_UPDATE,
             labelKey = UpdateButtonLabelKey.LATEST_VERSION,
-            showSyncIcon = false
+            showSyncIcon = false,
+            showCheckIcon = true
         )
     }
 }
 
 object UpdateButtonLabels {
-    const val UK_LATEST_VERSION = "Остання версія додатку ✔️"
-    const val EN_LATEST_VERSION = "Latest app version ✔️"
+    const val UK_LATEST_VERSION = "Остання версія додатку"
+    const val EN_LATEST_VERSION = "Latest app version"
     const val UK_UPDATE_AVAILABLE = "Доступне оновлення додатку"
     const val EN_UPDATE_AVAILABLE = "App update available"
 

@@ -36,6 +36,11 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+# Guarantee completely non-interactive execution in CI and agent shells
+$env:GH_PROMPT_DISABLED = "1"
+$env:GIT_TERMINAL_PROMPT = "0"
+$env:GCM_INTERACTIVE = "never"
+
 # Ensure UTF-8 console output on Windows PowerShell
 try {
     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -85,6 +90,20 @@ function Write-Warn([string]$Message) {
 function Assert-Command([string]$Name) {
     if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
         throw "Required tool '$Name' was not found on PATH."
+    }
+}
+
+function Invoke-Native([scriptblock]$Command, [string]$ErrorMessage) {
+    $prevEap = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        & $Command
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    if ($exitCode -ne 0) {
+        throw "$ErrorMessage (exit code $exitCode)"
     }
 }
 
@@ -364,10 +383,9 @@ if ($pendingStatus.Count -gt 0) {
     if ($DryRun) {
         Write-Info "[DryRun] Would run: git add -A && git commit -m `"$finalCommitMsg`""
     } else {
-        git add -A
+        Invoke-Native { git add -A } "git add failed"
         Assert-NoSecretsInGit
-        git commit -m $finalCommitMsg
-        if ($LASTEXITCODE -ne 0) { throw "git commit failed." }
+        Invoke-Native { git commit -m $finalCommitMsg } "git commit failed"
         Write-Ok "Committed changes on branch '$branch'."
     }
 } else {
@@ -379,8 +397,7 @@ if (-not $existingTag) {
     if ($DryRun) {
         Write-Info "[DryRun] Would create annotated tag: $($versionInfo.TagName)"
     } else {
-        git tag -a $versionInfo.TagName -m "Дажбог $($versionInfo.TagName)"
-        if ($LASTEXITCODE -ne 0) { throw "git tag failed." }
+        Invoke-Native { git tag -a $versionInfo.TagName -m "Дажбог $($versionInfo.TagName)" } "git tag failed"
         Write-Ok "Created annotated tag $($versionInfo.TagName)."
     }
 } else {
@@ -396,10 +413,8 @@ if ($DryRun) {
     Write-Info "[DryRun] Would run: git push origin $branch"
     Write-Info "[DryRun] Would run: git push origin $($versionInfo.TagName)"
 } else {
-    git push origin $branch
-    if ($LASTEXITCODE -ne 0) { throw "git push origin $branch failed." }
-    git push origin $versionInfo.TagName
-    if ($LASTEXITCODE -ne 0) { throw "git push origin $($versionInfo.TagName) failed." }
+    Invoke-Native { git push origin $branch } "git push origin $branch failed"
+    Invoke-Native { git push origin $versionInfo.TagName } "git push origin $($versionInfo.TagName) failed"
     Write-Ok "Pushed branch '$branch' and tag '$($versionInfo.TagName)' to origin."
 }
 
@@ -411,7 +426,7 @@ if ($DryRun) {
         Build-ReleaseNotesMarkdown -VersionInfo $versionInfo -Bullets $ukBullets
     }
     Write-Info "[DryRun] Checking gh auth status..."
-    gh auth status
+    Invoke-Native { gh auth status } "GitHub CLI is not authenticated. Run 'gh auth login' first"
     Write-Info "[DryRun] Would publish GitHub release '$($versionInfo.TagName)' with asset '$apkRelative'."
     Write-Info "[DryRun] Generated Ukrainian release notes preview:"
     Write-Host "------------------------------------------------------------" -ForegroundColor DarkGray
@@ -421,10 +436,7 @@ if ($DryRun) {
     exit 0
 }
 
-gh auth status | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    throw "GitHub CLI is not authenticated. Run 'gh auth login' first."
-}
+Invoke-Native { gh auth status | Out-Null } "GitHub CLI is not authenticated. Run 'gh auth login' first"
 
 $tempNotesPath = $null
 try {
@@ -437,26 +449,35 @@ try {
     }
 
     $releaseExists = $false
-    $null = gh release view $versionInfo.TagName --json tagName 2>$null
-    if ($LASTEXITCODE -eq 0) {
-        $releaseExists = $true
+    $prevEap = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        $null = gh release view $versionInfo.TagName --json tagName 2>&1
+        if ($LASTEXITCODE -eq 0) {
+            $releaseExists = $true
+        }
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
 
     if ($releaseExists) {
         Write-Info "Release $($versionInfo.TagName) already exists; updating notes and uploading APK (--clobber)..."
-        gh release edit $versionInfo.TagName `
-            --title "Дажбог $($versionInfo.TagName)" `
-            --notes-file $resolvedNotesPath
-        if ($LASTEXITCODE -ne 0) { throw "gh release edit failed." }
+        Invoke-Native {
+            gh release edit $versionInfo.TagName `
+                --title "Дажбог $($versionInfo.TagName)" `
+                --notes-file $resolvedNotesPath
+        } "gh release edit failed"
 
-        gh release upload $versionInfo.TagName $apkFullPath --clobber
-        if ($LASTEXITCODE -ne 0) { throw "gh release upload failed." }
+        Invoke-Native {
+            gh release upload $versionInfo.TagName $apkFullPath --clobber
+        } "gh release upload failed"
         Write-Ok "Updated GitHub Release $($versionInfo.TagName) and replaced APK asset."
     } else {
-        gh release create $versionInfo.TagName $apkFullPath `
-            --title "Дажбог $($versionInfo.TagName)" `
-            --notes-file $resolvedNotesPath
-        if ($LASTEXITCODE -ne 0) { throw "gh release create failed." }
+        Invoke-Native {
+            gh release create $versionInfo.TagName $apkFullPath `
+                --title "Дажбог $($versionInfo.TagName)" `
+                --notes-file $resolvedNotesPath
+        } "gh release create failed"
         Write-Ok "Created GitHub Release $($versionInfo.TagName) with attached APK."
     }
 } finally {
@@ -466,5 +487,5 @@ try {
 }
 
 Write-Step "7. Verifying GitHub Release"
-gh release view $versionInfo.TagName --json tagName,name,url,assets
+Invoke-Native { gh release view $versionInfo.TagName --json tagName,name,url,assets } "gh release view verification failed"
 Write-Ok "Release $($versionInfo.TagName) published successfully!"

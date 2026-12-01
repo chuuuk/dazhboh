@@ -40,6 +40,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -74,6 +75,7 @@ import ua.dazhboh.widget.ui.locString
 import ua.dazhboh.widget.ui.theme.AccentAmber
 import ua.dazhboh.widget.ui.theme.CardBg
 import ua.dazhboh.widget.ui.theme.CardBorder
+import ua.dazhboh.widget.ui.theme.CheckGreen
 import ua.dazhboh.widget.ui.theme.InputBg
 import ua.dazhboh.widget.ui.theme.InputBorder
 import ua.dazhboh.widget.ui.theme.TextDark
@@ -103,7 +105,7 @@ fun GitHubUpdateSettingsButton(
     val targetBg = when {
         isUpdateAvailable -> if (isPressed) Color(0xFFE09112) else AccentAmber
         isPressed -> AccentAmber
-        else -> CardBg
+        else -> Color.Transparent
     }
     val animatedBg by animateColorAsState(
         targetValue = targetBg,
@@ -196,7 +198,15 @@ fun GitHubUpdateSettingsButton(
                         )
                         Spacer(modifier = Modifier.width(7.dp))
                     }
-                    UpdateButtonLabelKey.LATEST_VERSION -> Unit
+                    UpdateButtonLabelKey.LATEST_VERSION -> {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = CheckGreen,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(7.dp))
+                    }
                 }
 
                 Text(

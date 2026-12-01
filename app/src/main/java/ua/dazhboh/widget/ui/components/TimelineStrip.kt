@@ -75,6 +75,9 @@ private val PopoverBadgeText = Color(0xFF4B5563)
 private val PopoverStateText = Color(0xFF374151)
 private val PopoverIntervalText = Color(0xFF1F2937)
 private val PopoverDurationText = Color(0xFF4B5563)
+private val TimelineHours = listOf("00", "06", "12", "18", "24")
+private val TimelinePillShape = RoundedCornerShape(7.dp)
+private val TimelineHaloShape = RoundedCornerShape(11.dp)
 
 @Composable
 fun TimelineStrip(
@@ -93,8 +96,14 @@ fun TimelineStrip(
     val haloPadding = 4.dp
     val haloHeight = pillHeight + haloPadding * 2 // 22.dp
     val markerSize = 22.dp
-    val pillShape = RoundedCornerShape(pillHeight / 2)
-    val haloShape = RoundedCornerShape(haloHeight / 2)
+    val pillShape = TimelinePillShape
+    val haloShape = TimelineHaloShape
+
+    val totalMinutes = remember(stripSegments) {
+        stripSegments
+            .sumOf { (it.endMinute - it.startMinute).coerceAtLeast(1) }
+            .coerceAtLeast(1)
+    }
 
     var internalSelectedIndex by remember(stripSegments) { mutableStateOf<Int?>(null) }
     val activeSelectedIndex = if (onSelectedSegmentChange != null) selectedSegmentIndex else internalSelectedIndex
@@ -146,10 +155,6 @@ fun TimelineStrip(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val totalMinutes = stripSegments
-                    .sumOf { (it.endMinute - it.startMinute).coerceAtLeast(1) }
-                    .coerceAtLeast(1)
-
                 stripSegments.forEachIndexed { index, segment ->
                     val duration = (segment.endMinute - segment.startMinute).coerceAtLeast(1)
                     val weight = duration.toFloat() / totalMinutes.toFloat()
@@ -175,8 +180,10 @@ fun TimelineStrip(
                             .weight(weight)
                             .height(haloHeight)
                             .onGloballyPositioned { coords ->
-                                pillCentersPx[index] =
-                                    coords.positionInParent().x + coords.size.width / 2f
+                                val center = coords.positionInParent().x + coords.size.width / 2f
+                                if (pillCentersPx[index] != center) {
+                                    pillCentersPx[index] = center
+                                }
                             }
                             .clickable(
                                 interactionSource = interactionSource,
@@ -218,7 +225,7 @@ fun TimelineStrip(
             }
             Box(
                 modifier = Modifier
-                    .offset(x = markerOffset, y = 0.dp)
+                    .offset { IntOffset(markerOffset.roundToPx(), 0) }
                     .size(markerSize)
                     .background(Color.White, CircleShape)
                     .border(2.dp, markerBorderColor, CircleShape)
@@ -232,7 +239,7 @@ fun TimelineStrip(
                     .padding(horizontal = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                val hours = listOf("00", "06", "12", "18", "24")
+                val hours = TimelineHours
                 val tickApproxWidth = 18.dp
                 val usableTickSpan = (totalWidth - 4.dp - tickApproxWidth).coerceAtLeast(1.dp)
                 val overlapMargin = 4.dp

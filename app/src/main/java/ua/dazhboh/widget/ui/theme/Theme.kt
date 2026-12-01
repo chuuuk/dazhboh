@@ -18,6 +18,7 @@ val CardBorder = Color(0xFFF0CB63)
 val InputBg = Color(0xFFFFFFFF)
 val InputBorder = Color(0xFFE8D28A)
 val AccentAmber = Color(0xFFF5A623)
+val CheckGreen = Color(0xFF2FB36B)
 val TextDark = Color(0xFF3A2A00)
 val TextMuted = Color(0xFF8A6F25)
 

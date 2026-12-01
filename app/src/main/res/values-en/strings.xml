@@ -186,7 +186,7 @@
     <string name="update_btn_open_github">Open on GitHub</string>
     <string name="update_btn_allow_install">Allow installs</string>
     <string name="update_btn_check">Check for updates</string>
-    <string name="update_btn_no_updates">Latest app version ✔️</string>
+    <string name="update_btn_no_updates">Latest app version</string>
     <string name="update_btn_update_available">App update available</string>
     <string name="update_btn_update_to">Update to v%1$s</string>
     <string name="update_btn_install_version">Install v%1$s</string>

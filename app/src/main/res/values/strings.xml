@@ -186,7 +186,7 @@
     <string name="update_btn_open_github">Відкрити на GitHub</string>
     <string name="update_btn_allow_install">Надати дозвіл</string>
     <string name="update_btn_check">Перевірити оновлення</string>
-    <string name="update_btn_no_updates">Остання версія додатку ✔️</string>
+    <string name="update_btn_no_updates">Остання версія додатку</string>
     <string name="update_btn_update_available">Доступне оновлення додатку</string>
     <string name="update_btn_update_to">Оновити до v%1$s</string>
     <string name="update_btn_install_version">Встановити v%1$s</string>

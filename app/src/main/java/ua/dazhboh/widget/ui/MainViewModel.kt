@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -273,6 +274,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val updateChecker = GitHubUpdateChecker()
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
+    private var lastSilentUpdateCheckElapsedMs: Long = 0L
     private var cachedYasnoRegions: List<YasnoRegionOption>? = null
     private var addressCityJob: Job? = null
     private var addressStreetJob: Job? = null
@@ -308,7 +310,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val running = infos.any {
                         it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING
                     }
-                    _uiState.update { it.copy(isRefreshing = running) }
+                    _uiState.update { current ->
+                        if (current.isRefreshing == running) current else current.copy(isRefreshing = running)
+                    }
                 }
         }
     }
@@ -442,11 +446,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             null
         }
-        _uiState.update {
-            it.copy(
-                widgetUiState = widgetState,
-                previewWidgetUiState = previewState
-            )
+        _uiState.update { current ->
+            if (current.widgetUiState == widgetState && current.previewWidgetUiState == previewState) {
+                current
+            } else {
+                current.copy(
+                    widgetUiState = widgetState,
+                    previewWidgetUiState = previewState
+                )
+            }
         }
     }
 
@@ -1553,7 +1561,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             current is AppUpdateUiState.Downloading ||
             current is AppUpdateUiState.ReadyToInstall ||
             current is AppUpdateUiState.NeedsInstallPermission
-        if (!busyOrReady && hasActiveInternet()) {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val withinCooldown = lastSilentUpdateCheckElapsedMs > 0L &&
+            (nowElapsed - lastSilentUpdateCheckElapsedMs) < MIN_SILENT_UPDATE_CHECK_INTERVAL_MS
+        if (!busyOrReady && !withinCooldown && hasActiveInternet()) {
             checkForAppUpdate(silent = true)
         }
     }
@@ -1603,7 +1614,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         updateCheckJob?.cancel()
-        if (!silent) {
+        if (silent) {
+            lastSilentUpdateCheckElapsedMs = SystemClock.elapsedRealtime()
+        } else {
             _uiState.update {
                 it.copy(
                     appUpdate = AppUpdateUiState.Checking,
@@ -1786,5 +1799,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun resolveUiStrings(languageCode: String): UiStrings {
         val isEn = LocaleHelper.isEnglish(getApplication(), languageCode)
         return if (isEn) UiStrings.EN else UiStrings.UK
+    }
+
+    companion object {
+        private const val MIN_SILENT_UPDATE_CHECK_INTERVAL_MS = 60_000L
     }
 }

@@ -67,8 +67,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -304,50 +304,11 @@ private fun MainScreen(
                     )
                 }
 
-                val refreshRotation = if (uiState.isRefreshing) {
-                    val infiniteTransition = rememberInfiniteTransition(label = "refreshSpin")
-                    val angle by infiniteTransition.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 360f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(durationMillis = 800, easing = LinearEasing),
-                            repeatMode = RepeatMode.Restart
-                        ),
-                        label = "refreshAngle"
-                    )
-                    angle
-                } else {
-                    0f
-                }
-
-                Button(
-                    onClick = { viewModel.refreshNow() },
+                HeaderRefreshButton(
+                    isRefreshing = uiState.isRefreshing,
                     enabled = isRefreshEnabled,
-                    shape = RoundedCornerShape(20.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AccentAmber,
-                        contentColor = TextDark,
-                        disabledContainerColor = AccentAmber.copy(alpha = 0.4f),
-                        disabledContentColor = TextDark.copy(alpha = 0.5f)
-                    ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = locString(R.string.btn_refresh),
-                        modifier = Modifier
-                            .size(16.dp)
-                            .rotate(refreshRotation),
-                        tint = TextDark
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = locString(R.string.btn_refresh),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextDark
-                    )
-                }
+                    onClick = viewModel::refreshNow
+                )
             }
 
             UpdateAvailableBanner(
@@ -540,5 +501,60 @@ private fun MainScreen(
                 onDismiss = viewModel::dismissUpdateDialog
             )
         }
+    }
+}
+
+/**
+ * Isolated refresh button so the spin animation updates only the icon's graphics layer
+ * without recomposing the entire MainScreen while a refresh is in progress.
+ */
+@Composable
+private fun HeaderRefreshButton(
+    isRefreshing: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val refreshRotationState = if (isRefreshing) {
+        val infiniteTransition = rememberInfiniteTransition(label = "refreshSpin")
+        infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "refreshAngle"
+        )
+    } else {
+        null
+    }
+
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(20.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = AccentAmber,
+            contentColor = TextDark,
+            disabledContainerColor = AccentAmber.copy(alpha = 0.4f),
+            disabledContentColor = TextDark.copy(alpha = 0.5f)
+        ),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Refresh,
+            contentDescription = locString(R.string.btn_refresh),
+            modifier = Modifier
+                .size(16.dp)
+                .graphicsLayer { rotationZ = refreshRotationState?.value ?: 0f },
+            tint = TextDark
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = locString(R.string.btn_refresh),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = TextDark
+        )
     }
 }
