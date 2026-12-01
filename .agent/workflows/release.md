@@ -6,6 +6,13 @@ description: Automated release pipeline for Dazhboh (Дажбог) — version b
 
 Виконуйте кроки послідовно для підготовки та публікації нового релізу в репозиторії `https://github.com/chuuuk/dazhboh`.
 
+> **Швидкий автоматичний запуск (Windows PowerShell):** після оновлення версії в `app/build.gradle.kts` та списку змін у `DebugSimulationScreen.kt` достатньо виконати:
+> ```powershell
+> .\scripts\publish-release.ps1 -DryRun   # перевірка без змін
+> .\scripts\publish-release.ps1           # тести, збірка, apksigner, синк README, push і gh release
+> ```
+> Детальний опис параметрів (`-SkipBuild`, `-SyncOnly`, `-SkipPush`) — у `scripts/README.md`.
+
 ## 1. Перевірка передумов (Pre-flight)
 
 1. Переконайтеся, що робоче дерево чисте і ви перебуваєте на гілці `main`:

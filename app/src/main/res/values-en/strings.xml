@@ -120,6 +120,11 @@
     <string name="btn_reset_preview">Reset</string>
     <string name="debug_title">Labs</string>
     <string name="debug_close">Close</string>
+    <string name="debug_about_title">About app</string>
+    <string name="debug_about_subtitle">Overview, version and links</string>
+    <string name="debug_about_description">Dazhboh is a lightweight, fast power outage schedule tracker featuring home-screen widgets (2×2, 4×2, 4×3), automatic address-based queue lookup via YASNO, and flexible manual selection across all regions of Ukraine.\n\nCustomize notifications with Do Not Disturb hours, pick your preferred widget theme, and monitor power status cleanly without bloat or background tracking.</string>
+    <string name="about_btn_linkedin">LinkedIn</string>
+    <string name="about_btn_github">GitHub</string>
     <string name="debug_sim_title">Test</string>
     <string name="debug_sim_subtitle">Widget states and live preview</string>
     <string name="debug_preview_2x2">2×2 Widget Preview:</string>
@@ -181,6 +186,13 @@
     <string name="update_btn_open_github">Open on GitHub</string>
     <string name="update_btn_allow_install">Allow installs</string>
     <string name="update_btn_check">Check for updates</string>
+    <string name="update_btn_no_updates">Latest app version ✔️</string>
+    <string name="update_btn_update_available">App update available</string>
+    <string name="update_btn_update_to">Update to v%1$s</string>
+    <string name="update_btn_install_version">Install v%1$s</string>
+    <string name="update_btn_allow_install_version">Allow install for v%1$s</string>
+    <string name="update_btn_retry_version">Retry update v%1$s</string>
+    <string name="update_offline_error">No internet connection</string>
     <string name="update_checking">Checking for updates…</string>
     <string name="update_up_to_date">You are on the latest version (v%1$s)</string>
     <string name="update_downloading_progress">Downloading: %1$s</string>

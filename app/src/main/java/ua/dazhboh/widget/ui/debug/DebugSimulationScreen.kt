@@ -1,5 +1,7 @@
 package ua.dazhboh.widget.ui.debug
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -7,6 +9,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,12 +53,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ua.dazhboh.widget.BuildConfig
 import ua.dazhboh.widget.R
 import ua.dazhboh.widget.data.logic.TimeUtils
 import ua.dazhboh.widget.data.logic.UiStateMapper
@@ -108,6 +113,23 @@ private data class ChangelogRelease(
 )
 
 private val changelogReleasesUk = listOf(
+    ChangelogRelease(
+        version = "v1.1.8",
+        tag = null,
+        bullets = listOf(
+            "Оновлено футер налаштувань: час оновлення даних перенесено над тонким роздільником, а кнопка перевірки оновлень стала компактною (за шириною тексту) із плавною анімацією переходу станів та діалогу.",
+            "Оновлено підписи й іконки кнопки оновлення: «Остання версія додатку ✔️» для актуальної версії та «Доступне оновлення додатку» з векторною іконкою синхронізації за наявності релізу.",
+            "У «Лабораторії» додано перший розгорнутий за замовчуванням розділ «Про застосунок» із логотипом Дажбога, описом та кнопками LinkedIn і GitHub у фірмовій палітрі."
+        )
+    ),
+    ChangelogRelease(
+        version = "v1.1.7",
+        tag = null,
+        bullets = listOf(
+            "Поміняно місцями кнопки панелі дій: «Скинути» тепер ліворуч, а «Зберегти» — праворуч.",
+            "Додано кнопку перевірки та встановлення оновлень із GitHub у кінці налаштувань з автоматичною перевіркою при відкритті додатка за наявності інтернету (контурна, коли оновлень немає, та помаранчева — коли доступна нова версія)."
+        )
+    ),
     ChangelogRelease(
         version = "v1.1.6",
         tag = null,
@@ -266,6 +288,23 @@ private val changelogReleasesUk = listOf(
 )
 
 private val changelogReleasesEn = listOf(
+    ChangelogRelease(
+        version = "v1.1.8",
+        tag = null,
+        bullets = listOf(
+            "Redesigned the Settings footer: moved the last-updated timestamp above a thin divider, made the GitHub update pill compact (wrap-content width), and added smooth morph and modal animations.",
+            "Refined update button labels and icons: \"Latest app version ✔️\" when up to date and \"App update available\" with a crisp circular sync vector icon when a new release is ready.",
+            "Added an expanded-by-default \"About app\" card at the top of Labs featuring the Dazhboh logo, app overview, and themed LinkedIn and GitHub pill buttons."
+        )
+    ),
+    ChangelogRelease(
+        version = "v1.1.7",
+        tag = null,
+        bullets = listOf(
+            "Swapped the Save/Reset action bar buttons so \"Reset\" is on the left and \"Save\" is on the right.",
+            "Added a GitHub Releases update button at the bottom of Settings with automatic check on app launch when online (outlined like Reset when up to date, solid orange like Save when an update is available, with direct APK download and install)."
+        )
+    ),
     ChangelogRelease(
         version = "v1.1.6",
         tag = null,
@@ -509,10 +548,19 @@ fun DebugSimulationScreen(
         MockScheduleFactory.getSchedule(currentScenario, previewThemeMode, isSystemDark)
     }
 
+    var aboutExpanded by remember { mutableStateOf(true) }
     var simExpanded by remember { mutableStateOf(false) }
     var diagLogExpanded by remember { mutableStateOf(false) }
     var changelogExpanded by remember { mutableStateOf(false) }
     var testNotifStatus by remember { mutableStateOf<TestNotificationStatus?>(null) }
+
+    val openExternalLink: (String) -> Unit = remember(context) {
+        { url ->
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -554,6 +602,84 @@ fun DebugSimulationScreen(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+
+        // Card 0: "Про застосунок" / "About app" (first item, expanded by default)
+        DebugAccordionCard(
+            title = locString(R.string.debug_about_title),
+            subtitle = locString(R.string.debug_about_subtitle),
+            expanded = aboutExpanded,
+            onToggle = { aboutExpanded = !aboutExpanded }
+        ) {
+            // App logo + title + version header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val logoShape = RoundedCornerShape(16.dp)
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(logoShape)
+                        .background(Color(0xFFFFF0BF), logoShape)
+                        .border(1.5.dp, CardBorder, logoShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                        contentDescription = locString(R.string.app_name),
+                        modifier = Modifier.size(74.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = locString(R.string.app_name),
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextDark
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = locString(R.string.app_version, BuildConfig.VERSION_NAME),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextMuted
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = locString(R.string.debug_about_description),
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                color = TextDark.copy(alpha = 0.9f)
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Side-by-side LinkedIn & GitHub pill buttons in Dazhboh palette
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AboutSocialPillButton(
+                    label = locString(R.string.about_btn_linkedin),
+                    iconRes = R.drawable.ic_social_linkedin,
+                    onClick = { openExternalLink("https://www.linkedin.com/in/overchuk") },
+                    modifier = Modifier.weight(1f)
+                )
+                AboutSocialPillButton(
+                    label = locString(R.string.about_btn_github),
+                    iconRes = R.drawable.ic_social_github,
+                    onClick = { openExternalLink("https://github.com/chuuuk") },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
 
         // Card 1: "Тест" (default collapsed)
         DebugAccordionCard(
@@ -1080,6 +1206,42 @@ private fun Compact2x2Capsule(
             fontWeight = FontWeight.Bold,
             maxLines = if (uiState.kind == State.EMERGENCY) 2 else 1,
             overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun AboutSocialPillButton(
+    label: String,
+    iconRes: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val pillShape = CircleShape
+    Row(
+        modifier = modifier
+            .height(42.dp)
+            .clip(pillShape)
+            .background(Color(0xFFFFF8E1), pillShape)
+            .border(1.2.dp, AccentAmber, pillShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = label,
+            tint = TextDark,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = label,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = TextDark,
+            maxLines = 1
         )
     }
 }

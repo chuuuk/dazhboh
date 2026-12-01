@@ -1,7 +1,10 @@
 package ua.dazhboh.widget.ui
 
 import android.app.Application
+import android.content.Context
 import android.content.res.Configuration
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -1528,8 +1531,77 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- In-App Update (GitHub Releases API) ---
 
+    private fun hasActiveInternet(): Boolean {
+        val cm = getApplication<Application>()
+            .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true
+        val activeNetwork = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+    }
+
+    fun onAppResumed() {
+        recomputeUiState()
+        onResumeCheckInstallPermission()
+        val current = _uiState.value.appUpdate
+        val busyOrReady = updateCheckJob?.isActive == true ||
+            current is AppUpdateUiState.Checking ||
+            current is AppUpdateUiState.Downloading ||
+            current is AppUpdateUiState.ReadyToInstall ||
+            current is AppUpdateUiState.NeedsInstallPermission
+        if (!busyOrReady && hasActiveInternet()) {
+            checkForAppUpdate(silent = true)
+        }
+    }
+
+    fun onUpdateSettingsButtonClick() {
+        when (val current = _uiState.value.appUpdate) {
+            is AppUpdateUiState.Available -> {
+                if (current.release.hasApkAsset) {
+                    downloadAndInstallUpdate()
+                } else {
+                    openUpdateDialog()
+                }
+            }
+            is AppUpdateUiState.Downloading -> openUpdateDialog()
+            is AppUpdateUiState.ReadyToInstall -> triggerInstallForDownloadedApk()
+            is AppUpdateUiState.NeedsInstallPermission -> openUpdateDialog()
+            is AppUpdateUiState.Error -> {
+                if (current.release?.hasApkAsset == true) {
+                    downloadAndInstallUpdate()
+                } else {
+                    checkForAppUpdate(silent = false)
+                }
+            }
+            AppUpdateUiState.Checking -> Unit
+            AppUpdateUiState.Idle,
+            is AppUpdateUiState.UpToDate -> checkForAppUpdate(silent = false)
+        }
+    }
+
     fun checkForAppUpdate(silent: Boolean = false) {
         if (_uiState.value.appUpdate is AppUpdateUiState.Downloading) return
+        if (!hasActiveInternet()) {
+            if (!silent) {
+                val offlineMsg = LocaleHelper.getString(
+                    getApplication(),
+                    R.string.update_offline_error,
+                    _uiState.value.draft.language
+                )
+                _uiState.update {
+                    it.copy(
+                        appUpdate = AppUpdateUiState.Error(offlineMsg),
+                        showUpdateDialog = true
+                    )
+                }
+            }
+            return
+        }
+
         updateCheckJob?.cancel()
         if (!silent) {
             _uiState.update {
@@ -1550,13 +1622,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 is UpdateCheckResult.UpToDate -> {
-                    if (!silent) {
-                        _uiState.update {
-                            it.copy(
-                                appUpdate = AppUpdateUiState.UpToDate(result.currentVersion),
-                                showUpdateDialog = true
-                            )
-                        }
+                    _uiState.update { current ->
+                        current.copy(
+                            appUpdate = AppUpdateUiState.UpToDate(result.currentVersion),
+                            showUpdateDialog = if (!silent) true else current.showUpdateDialog
+                        )
                     }
                 }
                 is UpdateCheckResult.Error -> {
@@ -1579,9 +1649,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissUpdateDialog() {
         _uiState.update { current ->
-            val resetState = when (current.appUpdate) {
-                is AppUpdateUiState.UpToDate, is AppUpdateUiState.Error -> AppUpdateUiState.Idle
-                else -> current.appUpdate
+            val resetState = when (val st = current.appUpdate) {
+                is AppUpdateUiState.Error -> if (st.release == null) AppUpdateUiState.Idle else st
+                else -> st
             }
             current.copy(showUpdateDialog = false, appUpdate = resetState)
         }

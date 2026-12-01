@@ -120,6 +120,11 @@
     <string name="btn_reset_preview">Скасувати</string>
     <string name="debug_title">Лабораторія</string>
     <string name="debug_close">Закрити</string>
+    <string name="debug_about_title">Про застосунок</string>
+    <string name="debug_about_subtitle">Опис, версія та посилання</string>
+    <string name="debug_about_description">Дажбог — легкий та швидкий інформер графіків відключень електроенергії з інформативними віджетами на головний екран (2×2, 4×2, 4×3), автоматичним підбором черги за адресою через YASNO та гнучким ручним вибором для всіх регіонів України.\n\nНалаштовуйте сповіщення з режимом «Не турбувати», обирайте власну тему оформлення та стежте за станом світла без зайвого шуму і фонового збору даних.</string>
+    <string name="about_btn_linkedin">LinkedIn</string>
+    <string name="about_btn_github">GitHub</string>
     <string name="debug_sim_title">Тест</string>
     <string name="debug_sim_subtitle">Вибір віджетів і їх огляд</string>
     <string name="debug_preview_2x2">Прев\u2019ю віджета 2×2:</string>
@@ -181,6 +186,13 @@
     <string name="update_btn_open_github">Відкрити на GitHub</string>
     <string name="update_btn_allow_install">Надати дозвіл</string>
     <string name="update_btn_check">Перевірити оновлення</string>
+    <string name="update_btn_no_updates">Остання версія додатку ✔️</string>
+    <string name="update_btn_update_available">Доступне оновлення додатку</string>
+    <string name="update_btn_update_to">Оновити до v%1$s</string>
+    <string name="update_btn_install_version">Встановити v%1$s</string>
+    <string name="update_btn_allow_install_version">Дозволити встановлення v%1$s</string>
+    <string name="update_btn_retry_version">Повторити оновлення v%1$s</string>
+    <string name="update_offline_error">Немає підключення до інтернету</string>
     <string name="update_checking">Перевірка оновлень…</string>
     <string name="update_up_to_date">У вас найновіша версія (v%1$s)</string>
     <string name="update_downloading_progress">Завантаження: %1$s</string>

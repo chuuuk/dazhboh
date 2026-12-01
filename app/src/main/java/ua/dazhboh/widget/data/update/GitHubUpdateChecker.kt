@@ -27,6 +27,7 @@ import kotlin.coroutines.coroutineContext
 class GitHubUpdateChecker(
     baseClient: OkHttpClient = NetworkDataSource.sharedHttpClient,
     private val latestReleaseUrl: String = DEFAULT_LATEST_RELEASE_URL,
+    private val releasesListUrl: String? = DEFAULT_RELEASES_LIST_URL,
     private val userAgent: String = "Dazhboh-Android/${BuildConfig.VERSION_NAME}"
 ) {
     private val apiClient: OkHttpClient = baseClient.newBuilder()
@@ -47,59 +48,100 @@ class GitHubUpdateChecker(
         currentVersionName: String = BuildConfig.VERSION_NAME
     ): UpdateCheckResult = withContext(Dispatchers.IO) {
         try {
-            val request = Request.Builder()
-                .url(latestReleaseUrl)
-                .header("Accept", "application/vnd.github+json")
-                .header("X-GitHub-Api-Version", "2022-11-28")
-                .header("User-Agent", userAgent)
-                .header("Cache-Control", "no-cache")
-                .build()
+            val latestRequest = buildApiRequest(latestReleaseUrl)
+            var fallbackError: String? = null
 
-            apiClient.newCall(request).execute().use { response ->
-                if (response.code == 404) {
-                    DiagnosticLogStore.info("UPDATE", "No published GitHub releases yet (HTTP 404)")
-                    return@withContext UpdateCheckResult.UpToDate(
-                        currentVersion = currentVersionName,
-                        latestVersion = null
-                    )
-                }
-
-                if (!response.isSuccessful) {
-                    val err = "HTTP ${response.code}"
-                    DiagnosticLogStore.warn("UPDATE", "Release check failed: $err")
-                    return@withContext UpdateCheckResult.Error(err)
-                }
-
-                val body = response.body?.string().orEmpty()
-                val release = parseLatestReleaseJson(body)
-                    ?: return@withContext UpdateCheckResult.Error("Invalid GitHub release payload")
-
-                val newer = VersionComparator.isNewerVersion(
-                    latestTag = release.tagName,
-                    currentVersion = currentVersionName
-                )
-
-                if (newer) {
-                    DiagnosticLogStore.info(
-                        "UPDATE",
-                        "New version available: ${release.tagName} (current=$currentVersionName, apk=${release.apkAssetName ?: "none"})"
-                    )
-                    UpdateCheckResult.UpdateAvailable(release)
+            apiClient.newCall(latestRequest).execute().use { response ->
+                if (response.isSuccessful) {
+                    val body = response.body?.string().orEmpty()
+                    val release = parseLatestReleaseJson(body)
+                    if (release != null) {
+                        return@withContext evaluateRelease(release, currentVersionName)
+                    }
+                    fallbackError = "Invalid GitHub release payload"
+                } else if (response.code == 404) {
+                    DiagnosticLogStore.info("UPDATE", "/releases/latest returned 404; trying releases list fallback")
                 } else {
-                    DiagnosticLogStore.info(
-                        "UPDATE",
-                        "App is up to date (current=$currentVersionName, latest=${release.tagName})"
-                    )
-                    UpdateCheckResult.UpToDate(
-                        currentVersion = currentVersionName,
-                        latestVersion = release.versionName
-                    )
+                    fallbackError = "HTTP ${response.code}"
+                    DiagnosticLogStore.warn("UPDATE", "/releases/latest failed: $fallbackError; trying releases list fallback")
                 }
             }
+
+            // Fallback to /releases list endpoint if /releases/latest returned 404 or failed
+            val listUrl = releasesListUrl
+            if (!listUrl.isNullOrBlank()) {
+                val listRequest = buildApiRequest(listUrl)
+                apiClient.newCall(listRequest).execute().use { listResp ->
+                    if (listResp.isSuccessful) {
+                        val listBody = listResp.body?.string().orEmpty()
+                        val release = parseReleasesListJson(listBody)
+                        if (release != null) {
+                            return@withContext evaluateRelease(release, currentVersionName)
+                        }
+                        DiagnosticLogStore.info("UPDATE", "No published GitHub releases found in releases list")
+                        return@withContext UpdateCheckResult.UpToDate(
+                            currentVersion = currentVersionName,
+                            latestVersion = null
+                        )
+                    } else if (listResp.code == 404 && fallbackError == null) {
+                        DiagnosticLogStore.info("UPDATE", "No published GitHub releases yet (HTTP 404)")
+                        return@withContext UpdateCheckResult.UpToDate(
+                            currentVersion = currentVersionName,
+                            latestVersion = null
+                        )
+                    } else if (fallbackError == null) {
+                        fallbackError = "HTTP ${listResp.code}"
+                    }
+                }
+            } else if (fallbackError == null) {
+                return@withContext UpdateCheckResult.UpToDate(
+                    currentVersion = currentVersionName,
+                    latestVersion = null
+                )
+            }
+
+            val finalErr = fallbackError ?: "Unknown update error"
+            DiagnosticLogStore.warn("UPDATE", "Release check failed: $finalErr")
+            UpdateCheckResult.Error(finalErr)
         } catch (e: Exception) {
             val msg = e.message ?: e::class.java.simpleName
             DiagnosticLogStore.warn("UPDATE", "Release check exception: $msg")
             UpdateCheckResult.Error(msg)
+        }
+    }
+
+    private fun buildApiRequest(url: String): Request = Request.Builder()
+        .url(url)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .header("User-Agent", userAgent)
+        .header("Cache-Control", "no-cache")
+        .build()
+
+    private fun evaluateRelease(
+        release: GitHubReleaseInfo,
+        currentVersionName: String
+    ): UpdateCheckResult {
+        val newer = VersionComparator.isNewerVersion(
+            latestTag = release.tagName,
+            currentVersion = currentVersionName
+        )
+
+        return if (newer) {
+            DiagnosticLogStore.info(
+                "UPDATE",
+                "New version available: ${release.tagName} (current=$currentVersionName, apk=${release.apkAssetName ?: "none"})"
+            )
+            UpdateCheckResult.UpdateAvailable(release)
+        } else {
+            DiagnosticLogStore.info(
+                "UPDATE",
+                "App is up to date (current=$currentVersionName, latest=${release.tagName})"
+            )
+            UpdateCheckResult.UpToDate(
+                currentVersion = currentVersionName,
+                latestVersion = release.versionName
+            )
         }
     }
 
@@ -203,6 +245,8 @@ class GitHubUpdateChecker(
         const val RELEASES_PAGE_URL = "https://github.com/$REPOSITORY_OWNER/$REPOSITORY_NAME/releases"
         const val DEFAULT_LATEST_RELEASE_URL =
             "https://api.github.com/repos/$REPOSITORY_OWNER/$REPOSITORY_NAME/releases/latest"
+        const val DEFAULT_RELEASES_LIST_URL =
+            "https://api.github.com/repos/$REPOSITORY_OWNER/$REPOSITORY_NAME/releases?per_page=10"
         const val UPDATES_CACHE_SUBDIR = "updates"
         private const val PROGRESS_NOTIFY_STEP_BYTES = 64L * 1024L
 
@@ -210,54 +254,73 @@ class GitHubUpdateChecker(
 
         internal fun parseLatestReleaseJson(rawJson: String): GitHubReleaseInfo? {
             return runCatching {
-                val root = json.parseToJsonElement(rawJson).jsonObject
-                if (root["draft"]?.jsonPrimitive?.booleanOrNull == true) {
-                    return null
-                }
-                val tagName = root["tag_name"]?.jsonPrimitive?.content?.trim().orEmpty()
-                if (tagName.isBlank()) return null
-
-                val versionName = VersionComparator.normalizeVersion(tagName)
-                val releaseName = root["name"]?.jsonPrimitive?.content?.trim()
-                    .orEmpty()
-                    .ifBlank { tagName }
-                val releaseNotes = root["body"]?.jsonPrimitive?.content?.trim().orEmpty()
-                val htmlUrl = root["html_url"]?.jsonPrimitive?.content?.trim()
-                    .orEmpty()
-                    .ifBlank { "$RELEASES_PAGE_URL/tag/$tagName" }
-
-                val assets = root["assets"]?.jsonArray.orEmpty()
-                var apkName: String? = null
-                var apkUrl: String? = null
-                var apkSize = 0L
-
-                for (assetEl in assets) {
-                    val asset = assetEl.jsonObject
-                    val name = asset["name"]?.jsonPrimitive?.content?.trim().orEmpty()
-                    val url = asset["browser_download_url"]?.jsonPrimitive?.content?.trim().orEmpty()
-                    val contentType = asset["content_type"]?.jsonPrimitive?.content?.trim().orEmpty()
-                    val isApk = name.endsWith(".apk", ignoreCase = true) ||
-                        contentType.equals("application/vnd.android.package-archive", ignoreCase = true)
-
-                    if (isApk && url.isNotBlank()) {
-                        apkName = name.ifBlank { "dazhboh-$versionName.apk" }
-                        apkUrl = url
-                        apkSize = asset["size"]?.jsonPrimitive?.longOrNull ?: 0L
-                        break
-                    }
-                }
-
-                GitHubReleaseInfo(
-                    tagName = tagName,
-                    versionName = versionName,
-                    releaseName = releaseName,
-                    releaseNotes = releaseNotes,
-                    htmlUrl = htmlUrl,
-                    apkAssetName = apkName,
-                    apkDownloadUrl = apkUrl,
-                    apkSizeBytes = apkSize
-                )
+                parseReleaseObject(json.parseToJsonElement(rawJson).jsonObject)
             }.getOrNull()
+        }
+
+        internal fun parseReleasesListJson(rawJson: String): GitHubReleaseInfo? {
+            return runCatching {
+                val arr = json.parseToJsonElement(rawJson).jsonArray
+                val candidates = arr.mapNotNull { el ->
+                    val obj = el.jsonObject
+                    val isPre = obj["prerelease"]?.jsonPrimitive?.booleanOrNull == true
+                    val info = parseReleaseObject(obj) ?: return@mapNotNull null
+                    info to isPre
+                }
+                // Prefer latest stable release with APK, then latest stable, then any non-draft release
+                candidates.firstOrNull { (info, pre) -> !pre && info.hasApkAsset }?.first
+                    ?: candidates.firstOrNull { (_, pre) -> !pre }?.first
+                    ?: candidates.firstOrNull()?.first
+            }.getOrNull()
+        }
+
+        private fun parseReleaseObject(root: kotlinx.serialization.json.JsonObject): GitHubReleaseInfo? {
+            if (root["draft"]?.jsonPrimitive?.booleanOrNull == true) {
+                return null
+            }
+            val tagName = root["tag_name"]?.jsonPrimitive?.content?.trim().orEmpty()
+            if (tagName.isBlank()) return null
+
+            val versionName = VersionComparator.normalizeVersion(tagName)
+            val releaseName = root["name"]?.jsonPrimitive?.content?.trim()
+                .orEmpty()
+                .ifBlank { tagName }
+            val releaseNotes = root["body"]?.jsonPrimitive?.content?.trim().orEmpty()
+            val htmlUrl = root["html_url"]?.jsonPrimitive?.content?.trim()
+                .orEmpty()
+                .ifBlank { "$RELEASES_PAGE_URL/tag/$tagName" }
+
+            val assets = root["assets"]?.jsonArray.orEmpty()
+            var apkName: String? = null
+            var apkUrl: String? = null
+            var apkSize = 0L
+
+            for (assetEl in assets) {
+                val asset = assetEl.jsonObject
+                val name = asset["name"]?.jsonPrimitive?.content?.trim().orEmpty()
+                val url = asset["browser_download_url"]?.jsonPrimitive?.content?.trim().orEmpty()
+                val contentType = asset["content_type"]?.jsonPrimitive?.content?.trim().orEmpty()
+                val isApk = name.endsWith(".apk", ignoreCase = true) ||
+                    contentType.equals("application/vnd.android.package-archive", ignoreCase = true)
+
+                if (isApk && url.isNotBlank()) {
+                    apkName = name.ifBlank { "dazhboh-$versionName.apk" }
+                    apkUrl = url
+                    apkSize = asset["size"]?.jsonPrimitive?.longOrNull ?: 0L
+                    break
+                }
+            }
+
+            return GitHubReleaseInfo(
+                tagName = tagName,
+                versionName = versionName,
+                releaseName = releaseName,
+                releaseNotes = releaseNotes,
+                htmlUrl = htmlUrl,
+                apkAssetName = apkName,
+                apkDownloadUrl = apkUrl,
+                apkSizeBytes = apkSize
+            )
         }
 
         private fun sanitizeFileName(raw: String): String {

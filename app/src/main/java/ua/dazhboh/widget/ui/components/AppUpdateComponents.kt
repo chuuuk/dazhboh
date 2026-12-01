@@ -1,7 +1,11 @@
 package ua.dazhboh.widget.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -9,10 +13,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +32,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,7 +40,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,7 +49,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +67,9 @@ import ua.dazhboh.widget.R
 import ua.dazhboh.widget.data.update.AppUpdateUiState
 import ua.dazhboh.widget.data.update.GitHubReleaseInfo
 import ua.dazhboh.widget.data.update.GitHubUpdateChecker
+import ua.dazhboh.widget.data.update.UpdateButtonLabelKey
+import ua.dazhboh.widget.data.update.UpdateButtonStyle
+import ua.dazhboh.widget.data.update.toButtonPresentation
 import ua.dazhboh.widget.ui.locString
 import ua.dazhboh.widget.ui.theme.AccentAmber
 import ua.dazhboh.widget.ui.theme.CardBg
@@ -65,6 +79,141 @@ import ua.dazhboh.widget.ui.theme.InputBorder
 import ua.dazhboh.widget.ui.theme.TextDark
 import ua.dazhboh.widget.ui.theme.TextMuted
 import java.util.Locale
+
+/**
+ * Compact wrap-content GitHub Releases update pill placed in the Settings footer below the divider:
+ * - When [UpdateButtonStyle.NO_UPDATE]: outlined warm pill matching "Скинути" / "Reset"
+ *   with label "Остання версія додатку ✔️" / "Latest app version ✔️".
+ * - When [UpdateButtonStyle.UPDATE_AVAILABLE]: solid orange pill matching "Зберегти" / "Save"
+ *   with label "Доступне оновлення додатку" / "App update available" and a crisp circular sync icon.
+ */
+@Composable
+fun GitHubUpdateSettingsButton(
+    state: AppUpdateUiState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val presentation = state.toButtonPresentation()
+    val isUpdateAvailable = presentation.style == UpdateButtonStyle.UPDATE_AVAILABLE
+    val isChecking = state is AppUpdateUiState.Checking
+
+    val interaction = remember { MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
+
+    val targetBg = when {
+        isUpdateAvailable -> if (isPressed) Color(0xFFE09112) else AccentAmber
+        isPressed -> AccentAmber
+        else -> CardBg
+    }
+    val animatedBg by animateColorAsState(
+        targetValue = targetBg,
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        label = "githubUpdateBtnBg"
+    )
+
+    val downloadPercent = (state as? AppUpdateUiState.Downloading)
+        ?.progressFraction
+        ?.let { (it * 100).toInt() }
+
+    val pillShape = CircleShape
+
+    Box(
+        modifier = modifier
+            .wrapContentWidth()
+            .heightIn(min = 40.dp)
+            .clip(pillShape)
+            .background(animatedBg, pillShape)
+            .border(1.5.dp, AccentAmber, pillShape)
+            .clickable(
+                enabled = !isChecking,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            )
+            .animateContentSize(
+                animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+            )
+            .padding(horizontal = 18.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        AnimatedContent(
+            targetState = Triple(presentation.labelKey, presentation.versionName, downloadPercent),
+            transitionSpec = {
+                val enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                    scaleIn(initialScale = 0.96f, animationSpec = tween(220, easing = FastOutSlowInEasing))
+                val exit = fadeOut(tween(160, easing = FastOutSlowInEasing)) +
+                    scaleOut(targetScale = 0.96f, animationSpec = tween(160, easing = FastOutSlowInEasing))
+                enter.togetherWith(exit)
+            },
+            label = "githubUpdatePillContent"
+        ) { (labelKey, versionName, pct) ->
+            val label = when (labelKey) {
+                UpdateButtonLabelKey.LATEST_VERSION -> locString(R.string.update_btn_no_updates)
+                UpdateButtonLabelKey.CHECKING -> locString(R.string.update_checking)
+                UpdateButtonLabelKey.UPDATE_AVAILABLE -> locString(R.string.update_btn_update_available)
+                UpdateButtonLabelKey.DOWNLOADING -> {
+                    val suffix = pct?.let { " ($it%)" }.orEmpty()
+                    locString(R.string.update_banner_downloading, versionName.orEmpty()) + suffix
+                }
+                UpdateButtonLabelKey.READY_TO_INSTALL ->
+                    locString(R.string.update_btn_install_version, versionName.orEmpty())
+                UpdateButtonLabelKey.NEEDS_INSTALL_PERMISSION ->
+                    locString(R.string.update_btn_allow_install_version, versionName.orEmpty())
+                UpdateButtonLabelKey.RETRY_UPDATE ->
+                    locString(R.string.update_btn_retry_version, versionName.orEmpty())
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                when (labelKey) {
+                    UpdateButtonLabelKey.CHECKING, UpdateButtonLabelKey.DOWNLOADING -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(15.dp),
+                            strokeWidth = 2.dp,
+                            color = TextDark
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    UpdateButtonLabelKey.UPDATE_AVAILABLE,
+                    UpdateButtonLabelKey.READY_TO_INSTALL,
+                    UpdateButtonLabelKey.RETRY_UPDATE -> {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = null,
+                            tint = TextDark,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(7.dp))
+                    }
+                    UpdateButtonLabelKey.NEEDS_INSTALL_PERMISSION -> {
+                        Icon(
+                            imageVector = Icons.Default.Security,
+                            contentDescription = null,
+                            tint = TextDark,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(7.dp))
+                    }
+                    UpdateButtonLabelKey.LATEST_VERSION -> Unit
+                }
+
+                Text(
+                    text = label,
+                    fontSize = 13.5.sp,
+                    fontWeight = if (labelKey == UpdateButtonLabelKey.LATEST_VERSION) {
+                        FontWeight.SemiBold
+                    } else {
+                        FontWeight.Bold
+                    },
+                    color = TextDark,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun UpdateAvailableBanner(
@@ -128,7 +277,7 @@ fun UpdateAvailableBanner(
                             imageVector = if (state is AppUpdateUiState.NeedsInstallPermission) {
                                 Icons.Default.Security
                             } else {
-                                Icons.Default.SystemUpdate
+                                Icons.Rounded.Sync
                             },
                             contentDescription = null,
                             tint = TextDark,
@@ -194,17 +343,27 @@ fun AppUpdateModalOverlay(
     onRetryCheck: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    // Retain last displayed dialog state during exit animation to avoid flickering/snapping
+    var displayedState by remember { mutableStateOf(state) }
+    LaunchedEffect(visible, state) {
+        if (visible) {
+            displayedState = state
+        }
+    }
+
     BackHandler(enabled = visible) {
         if (state !is AppUpdateUiState.Downloading) {
             onDismiss()
         }
     }
 
+    val dialogEasing = tween<Float>(durationMillis = 240, easing = FastOutSlowInEasing)
+
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(tween(220)),
-            exit = fadeOut(tween(180))
+            enter = fadeIn(animationSpec = dialogEasing),
+            exit = fadeOut(animationSpec = dialogEasing)
         ) {
             val scrimInteraction = remember { MutableInteractionSource() }
             Box(
@@ -225,8 +384,10 @@ fun AppUpdateModalOverlay(
 
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.92f, animationSpec = tween(220)),
-            exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.94f, animationSpec = tween(180)),
+            enter = fadeIn(animationSpec = dialogEasing) +
+                scaleIn(initialScale = 0.94f, animationSpec = dialogEasing),
+            exit = fadeOut(animationSpec = dialogEasing) +
+                scaleOut(targetScale = 0.94f, animationSpec = dialogEasing),
             modifier = Modifier.align(Alignment.Center)
         ) {
             val modalInteraction = remember { MutableInteractionSource() }
@@ -240,7 +401,7 @@ fun AppUpdateModalOverlay(
                     )
             ) {
                 AppUpdateDialogCard(
-                    state = state,
+                    state = if (visible) state else displayedState,
                     onDownloadAndInstall = onDownloadAndInstall,
                     onInstallDownloaded = onInstallDownloaded,
                     onOpenInstallPermissionSettings = onOpenInstallPermissionSettings,
@@ -281,6 +442,7 @@ private fun AppUpdateDialogCard(
             .shadow(elevation = 14.dp, shape = cardShape, clip = false)
             .background(Color(0xFFFFFDF7), cardShape)
             .border(1.dp, Color(0xFFE5DEC9), cardShape)
+            .animateContentSize(animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing))
             .padding(20.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

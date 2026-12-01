@@ -55,3 +55,113 @@ sealed interface AppUpdateUiState {
         val release: GitHubReleaseInfo? = null
     ) : AppUpdateUiState
 }
+
+/**
+ * Visual presentation style for the compact GitHub update pill in the Settings footer:
+ * - [NO_UPDATE]: outlined amber pill matching the Reset ("Скинути") button.
+ * - [UPDATE_AVAILABLE]: solid orange/amber pill matching the Save ("Зберегти") button.
+ */
+enum class UpdateButtonStyle {
+    NO_UPDATE,
+    UPDATE_AVAILABLE
+}
+
+enum class UpdateButtonLabelKey {
+    LATEST_VERSION,
+    CHECKING,
+    UPDATE_AVAILABLE,
+    DOWNLOADING,
+    READY_TO_INSTALL,
+    NEEDS_INSTALL_PERMISSION,
+    RETRY_UPDATE
+}
+
+data class UpdateButtonPresentation(
+    val style: UpdateButtonStyle,
+    val labelKey: UpdateButtonLabelKey,
+    val showSyncIcon: Boolean,
+    val showSpinner: Boolean = false,
+    val versionName: String? = null
+)
+
+fun AppUpdateUiState.toButtonStyle(): UpdateButtonStyle = when (this) {
+    is AppUpdateUiState.Available,
+    is AppUpdateUiState.Downloading,
+    is AppUpdateUiState.ReadyToInstall,
+    is AppUpdateUiState.NeedsInstallPermission -> UpdateButtonStyle.UPDATE_AVAILABLE
+    is AppUpdateUiState.Error -> if (release != null) {
+        UpdateButtonStyle.UPDATE_AVAILABLE
+    } else {
+        UpdateButtonStyle.NO_UPDATE
+    }
+    AppUpdateUiState.Idle,
+    AppUpdateUiState.Checking,
+    is AppUpdateUiState.UpToDate -> UpdateButtonStyle.NO_UPDATE
+}
+
+fun AppUpdateUiState.toButtonPresentation(): UpdateButtonPresentation = when (this) {
+    AppUpdateUiState.Idle,
+    is AppUpdateUiState.UpToDate -> UpdateButtonPresentation(
+        style = UpdateButtonStyle.NO_UPDATE,
+        labelKey = UpdateButtonLabelKey.LATEST_VERSION,
+        showSyncIcon = false
+    )
+    AppUpdateUiState.Checking -> UpdateButtonPresentation(
+        style = UpdateButtonStyle.NO_UPDATE,
+        labelKey = UpdateButtonLabelKey.CHECKING,
+        showSyncIcon = false,
+        showSpinner = true
+    )
+    is AppUpdateUiState.Available -> UpdateButtonPresentation(
+        style = UpdateButtonStyle.UPDATE_AVAILABLE,
+        labelKey = UpdateButtonLabelKey.UPDATE_AVAILABLE,
+        showSyncIcon = true,
+        versionName = release.versionName
+    )
+    is AppUpdateUiState.Downloading -> UpdateButtonPresentation(
+        style = UpdateButtonStyle.UPDATE_AVAILABLE,
+        labelKey = UpdateButtonLabelKey.DOWNLOADING,
+        showSyncIcon = false,
+        showSpinner = true,
+        versionName = release.versionName
+    )
+    is AppUpdateUiState.ReadyToInstall -> UpdateButtonPresentation(
+        style = UpdateButtonStyle.UPDATE_AVAILABLE,
+        labelKey = UpdateButtonLabelKey.READY_TO_INSTALL,
+        showSyncIcon = true,
+        versionName = release.versionName
+    )
+    is AppUpdateUiState.NeedsInstallPermission -> UpdateButtonPresentation(
+        style = UpdateButtonStyle.UPDATE_AVAILABLE,
+        labelKey = UpdateButtonLabelKey.NEEDS_INSTALL_PERMISSION,
+        showSyncIcon = false,
+        versionName = release.versionName
+    )
+    is AppUpdateUiState.Error -> if (release != null) {
+        UpdateButtonPresentation(
+            style = UpdateButtonStyle.UPDATE_AVAILABLE,
+            labelKey = UpdateButtonLabelKey.RETRY_UPDATE,
+            showSyncIcon = true,
+            versionName = release.versionName
+        )
+    } else {
+        UpdateButtonPresentation(
+            style = UpdateButtonStyle.NO_UPDATE,
+            labelKey = UpdateButtonLabelKey.LATEST_VERSION,
+            showSyncIcon = false
+        )
+    }
+}
+
+object UpdateButtonLabels {
+    const val UK_LATEST_VERSION = "Остання версія додатку ✔️"
+    const val EN_LATEST_VERSION = "Latest app version ✔️"
+    const val UK_UPDATE_AVAILABLE = "Доступне оновлення додатку"
+    const val EN_UPDATE_AVAILABLE = "App update available"
+
+    fun resolveStaticLabel(key: UpdateButtonLabelKey, isEnglish: Boolean): String? = when (key) {
+        UpdateButtonLabelKey.LATEST_VERSION -> if (isEnglish) EN_LATEST_VERSION else UK_LATEST_VERSION
+        UpdateButtonLabelKey.UPDATE_AVAILABLE -> if (isEnglish) EN_UPDATE_AVAILABLE else UK_UPDATE_AVAILABLE
+        else -> null
+    }
+}

@@ -102,6 +102,7 @@ import ua.dazhboh.widget.data.model.WidgetThemeMode
 import ua.dazhboh.widget.data.network.YasnoAddressLookupClient
 import ua.dazhboh.widget.data.network.YasnoAddressOption
 import ua.dazhboh.widget.data.network.YasnoSettlementOption
+import ua.dazhboh.widget.data.update.AppUpdateUiState
 import ua.dazhboh.widget.ui.AddressLookupUiState
 import ua.dazhboh.widget.ui.ManualRegionDefaults
 import ua.dazhboh.widget.ui.locString
@@ -1580,10 +1581,10 @@ enum class FooterModal {
 }
 
 /**
- * Animated split Save / Reset action row:
- * - Single full-width solid amber "Зберегти" button when [hasUnsavedChanges] is false.
- * - Smoothly reveals an outlined amber "Скинути" pill button beside it when [hasUnsavedChanges] is true;
+ * Animated split Reset / Save action row:
+ * - Smoothly reveals an outlined amber "Скинути" pill button on the left when [hasUnsavedChanges] is true;
  *   "Скинути" highlights with solid amber fill while pressed.
+ * - Solid amber "Зберегти" pill button on the right (expands to full width when [hasUnsavedChanges] is false).
  */
 @Composable
 fun AnimatedSaveResetBar(
@@ -1599,29 +1600,6 @@ fun AnimatedSaveResetBar(
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Button(
-            onClick = onSave,
-            enabled = isSaveEnabled,
-            shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = AccentAmber,
-                contentColor = TextDark,
-                disabledContainerColor = AccentAmber.copy(alpha = 0.4f),
-                disabledContentColor = TextDark.copy(alpha = 0.5f)
-            ),
-            modifier = Modifier
-                .weight(1f)
-                .height(48.dp)
-        ) {
-            Text(
-                text = locString(R.string.btn_save),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextDark,
-                maxLines = 1
-            )
-        }
-
         AnimatedVisibility(
             visible = hasUnsavedChanges,
             enter = expandHorizontally(tween(220)) + fadeIn(tween(180)),
@@ -1637,7 +1615,6 @@ fun AnimatedSaveResetBar(
             val resetShape = CircleShape
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(modifier = Modifier.width(10.dp))
                 Box(
                     modifier = Modifier
                         .height(48.dp)
@@ -1661,7 +1638,31 @@ fun AnimatedSaveResetBar(
                         maxLines = 1
                     )
                 }
+                Spacer(modifier = Modifier.width(10.dp))
             }
+        }
+
+        Button(
+            onClick = onSave,
+            enabled = isSaveEnabled,
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = AccentAmber,
+                contentColor = TextDark,
+                disabledContainerColor = AccentAmber.copy(alpha = 0.4f),
+                disabledContentColor = TextDark.copy(alpha = 0.5f)
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .height(48.dp)
+        ) {
+            Text(
+                text = locString(R.string.btn_save),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextDark,
+                maxLines = 1
+            )
         }
     }
 }
@@ -1698,6 +1699,8 @@ fun FloatingSaveResetBar(
 @Composable
 fun CompactFooter(
     formattedUpdatedAt: String,
+    appUpdateState: AppUpdateUiState,
+    onUpdateClick: () -> Unit,
     isVersionGestureEnabled: Boolean,
     onDataClick: () -> Unit,
     onVersionTap: () -> Unit,
@@ -1708,16 +1711,37 @@ fun CompactFooter(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // 1. Data-updated timestamp line above the divider
         if (formattedUpdatedAt.isNotBlank()) {
             Text(
                 text = "${locString(R.string.updated_label)} $formattedUpdatedAt",
-                fontSize = 11.sp,
+                fontSize = 11.5.sp,
                 color = TextMuted,
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(10.dp))
         }
 
+        // 2. Thin horizontal divider
+        HorizontalDivider(
+            color = ScreenBorder,
+            thickness = 1.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp)
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // 3. Compact centered wrap-content GitHub update pill button
+        GitHubUpdateSettingsButton(
+            state = appUpdateState,
+            onClick = onUpdateClick
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // 4. Bottom metadata links line ("Дані · Версія 1.1.8 · Де світло?")
         val versionInteraction = remember { MutableInteractionSource() }
         Row(
             horizontalArrangement = Arrangement.Center,

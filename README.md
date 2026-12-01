@@ -4,7 +4,7 @@
 
 **Android-додаток і віджет домашнього екрана для відстеження графіків відключень світла в Україні**
 
-[![Версія](https://img.shields.io/badge/%D0%92%D0%B5%D1%80%D1%81%D1%96%D1%8F-v1.1.6-F5A623?style=for-the-badge)](https://github.com/chuuuk/dazhboh/releases/latest)
+[![Версія](https://img.shields.io/badge/%D0%92%D0%B5%D1%80%D1%81%D1%96%D1%8F-v1.1.8-F5A623?style=for-the-badge)](https://github.com/chuuuk/dazhboh/releases/latest)
 [![GitHub Release](https://img.shields.io/github/v/release/chuuuk/dazhboh?style=for-the-badge&label=GitHub%20Releases&color=1E1B3A)](https://github.com/chuuuk/dazhboh/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#встановлення-apk)
 [![Ліцензія](https://img.shields.io/badge/%D0%9B%D1%96%D1%86%D0%B5%D0%BD%D0%B7%D1%96%D1%8F-MIT-blue?style=for-the-badge)](LICENSE)
@@ -22,6 +22,16 @@
 [Збірка локально](#-збірка-проєкту-локально)
 
 </div>
+
+---
+
+<!-- RELEASE_NOTES_START -->
+### 🚀 Останній реліз: [v1.1.8](https://github.com/chuuuk/dazhboh/releases/tag/v1.1.8) (build 19)
+
+- Оновлено футер налаштувань: час оновлення даних перенесено над тонким роздільником, а кнопка перевірки оновлень стала компактною (за шириною тексту) із плавною анімацією переходу станів та діалогу.
+- Оновлено підписи й іконки кнопки оновлення: «Остання версія додатку ✔️» для актуальної версії та «Доступне оновлення додатку» з векторною іконкою синхронізації за наявності релізу.
+- У «Лабораторії» додано перший розгорнутий за замовчуванням розділ «Про застосунок» із логотипом Дажбога, описом та кнопками LinkedIn і GitHub у фірмовій палітрі.
+<!-- RELEASE_NOTES_END -->
 
 ---
 
@@ -117,7 +127,22 @@ keyPassword=YOUR_KEY_PASSWORD
 
 Встановлення зібраного APK через ADB:
 ```bash
-adb install -r apk/dazhboh-1.1.6.apk
+adb install -r apk/dazhboh-1.1.8.apk
+```
+
+### Автоматична публікація релізу на GitHub
+
+Після оновлення версії в `app/build.gradle.kts` та списку змін у `DebugSimulationScreen.kt` запустіть скрипт автоматичної синхронізації, перевірки підпису та публікації релізу (детальніше у [`scripts/README.md`](scripts/README.md)):
+
+```powershell
+# Попередня перевірка (без змін і публікації)
+.\scripts\publish-release.ps1 -DryRun
+
+# Повна збірка, тести, оновлення README, push і публікація GitHub Release із APK
+.\scripts\publish-release.ps1
+
+# Публікація вже зібраного APK без повторної збірки Gradle
+.\scripts\publish-release.ps1 -SkipBuild
 ```
 
 ---

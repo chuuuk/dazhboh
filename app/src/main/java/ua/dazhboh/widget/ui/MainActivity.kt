@@ -252,8 +252,7 @@ private fun MainScreen(
                 isNotificationsAllowed = checkNotificationsAllowed(baseContext)
                 isExactAlarmsAllowed = checkExactAlarmsAllowed(baseContext)
                 isBatteryOptimizationIgnored = checkBatteryOptimizationIgnored(baseContext)
-                viewModel.recomputeUiState()
-                viewModel.onResumeCheckInstallPermission()
+                viewModel.onAppResumed()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -470,11 +469,13 @@ private fun MainScreen(
                 onToggleExpanded = { languageExpanded = !languageExpanded }
             )
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
-            // Compact 2-line footer with interactive links + 5-tap debug gesture
+            // Redesigned footer: timestamp -> thin divider -> compact GitHub update pill -> metadata links
             CompactFooter(
                 formattedUpdatedAt = uiState.formattedUpdatedAt,
+                appUpdateState = uiState.appUpdate,
+                onUpdateClick = viewModel::onUpdateSettingsButtonClick,
                 isVersionGestureEnabled = true,
                 onDataClick = { activeFooterModal = FooterModal.DATA_SOURCES },
                 onVersionTap = {

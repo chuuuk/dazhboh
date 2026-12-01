@@ -1,0 +1,101 @@
+name: Release Verification & Publish
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing Git tag (e.g. v1.1.8) to verify and publish"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  verify-and-release:
+    name: Test & Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Temurin JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant Gradle wrapper execute permission
+        run: chmod +x ./gradlew
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --console=plain
+
+      - name: Resolve version & tag metadata
+        id: meta
+        shell: bash
+        run: |
+          VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+          VERSION_CODE=$(grep -oP 'versionCode\s*=\s*\K\d+' app/build.gradle.kts)
+          TAG_NAME="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+          echo "Resolved $TAG_NAME (versionName=$VERSION_NAME, versionCode=$VERSION_CODE)"
+
+      - name: Check signing secrets availability
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.DAZHBOH_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.DAZHBOH_KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.DAZHBOH_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.DAZHBOH_KEY_PASS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets are not configured in GitHub Actions; skipping CI APK signing (local publish-release.ps1 handles signed upload)."
+          fi
+
+      - name: Build signed release APK (when CI secrets configured)
+        if: steps.signing.outputs.enabled == 'true'
+        shell: bash
+        env:
+          DAZHBOH_KEYSTORE_BASE64: ${{ secrets.DAZHBOH_KEYSTORE_BASE64 }}
+          DAZHBOH_KEYSTORE_PASS: ${{ secrets.DAZHBOH_KEYSTORE_PASS }}
+          DAZHBOH_KEY_ALIAS: ${{ secrets.DAZHBOH_KEY_ALIAS }}
+          DAZHBOH_KEY_PASS: ${{ secrets.DAZHBOH_KEY_PASS }}
+        run: |
+          KEYSTORE_PATH="$RUNNER_TEMP/dazhboh-release.jks"
+          echo "$DAZHBOH_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          export DAZHBOH_KEYSTORE_FILE="$KEYSTORE_PATH"
+          ./gradlew assembleRelease --console=plain
+          rm -f "$KEYSTORE_PATH"
+          ls -lh "apk/dazhboh-${{ steps.meta.outputs.version_name }}.apk"
+
+      - name: Create or update GitHub Release with signed APK (when CI secrets configured)
+        if: steps.signing.outputs.enabled == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag_name }}"
+          APK="apk/dazhboh-${{ steps.meta.outputs.version_name }}.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" \
+              --title "Дажбог $TAG" \
+              --generate-notes
+          fi
