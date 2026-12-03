@@ -233,7 +233,7 @@ data class MainUiState(
     val appUpdate: AppUpdateUiState = AppUpdateUiState.Idle,
     val showUpdateDialog: Boolean = false,
     val statsPeriod: StatsPeriod = StatsPeriod.WEEK,
-    val statisticsReport: ScheduleStatisticsReport = ScheduleStatisticsCalculator.calculate(
+    val statisticsPages: List<ScheduleStatisticsReport> = ScheduleStatisticsCalculator.buildPeriodPages(
         allSnapshots = emptyList(),
         period = StatsPeriod.WEEK,
         today = LocalDate.now(TimeUtils.KYIV_ZONE)
@@ -339,17 +339,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             emptyList()
         }
-        val report = ScheduleStatisticsCalculator.calculate(
+        val pages = ScheduleStatisticsCalculator.buildPeriodPages(
             allSnapshots = snapshots,
             period = period,
             today = today,
             isEnglish = isEn
         )
         _uiState.update { state ->
-            if (state.statisticsReport == report && state.statsPeriod == period) {
+            if (state.statisticsPages == pages && state.statsPeriod == period) {
                 state
             } else {
-                state.copy(statsPeriod = period, statisticsReport = report)
+                state.copy(statsPeriod = period, statisticsPages = pages)
             }
         }
     }

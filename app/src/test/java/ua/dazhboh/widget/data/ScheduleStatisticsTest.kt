@@ -13,6 +13,7 @@ import ua.dazhboh.widget.data.model.PowerState
 import ua.dazhboh.widget.data.model.ScheduleBundle
 import ua.dazhboh.widget.data.stats.DailyScheduleSnapshot
 import ua.dazhboh.widget.data.stats.OutageWindow
+import ua.dazhboh.widget.data.stats.RelativeDayTag
 import ua.dazhboh.widget.data.stats.ScheduleHistoryRepository
 import ua.dazhboh.widget.data.stats.ScheduleStatisticsCalculator
 import ua.dazhboh.widget.data.stats.StatsPeriod
@@ -21,6 +22,7 @@ import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.YearMonth
 
 class ScheduleStatisticsTest {
 
@@ -39,14 +41,16 @@ class ScheduleStatisticsTest {
     )
 
     @Test
-    fun singleDayTotalsAndPercentages_computedAccurately() {
+    fun singleDayTotalsAndTimeBlockBars_computedAccurately() {
         val today = LocalDate.of(2026, 12, 3)
-        // 02:00-06:00 (240m) and 12:30-16:30 (240m) => 480m off, 960m on (66.7% on, 33.3% off)
+        // 02:00-06:00 (240m: 120m in 00-04, 120m in 04-08) and 12:30-16:30 (240m: 210m in 12-16, 30m in 16-20)
         val snapshots = listOf(snap(today, 120 to 360, 750 to 990))
 
         val report = ScheduleStatisticsCalculator.calculate(snapshots, StatsPeriod.DAY, today)
 
         assertTrue(report.hasData)
+        assertEquals(RelativeDayTag.TODAY, report.relativeDayTag)
+        assertEquals("03.12.2026", report.periodLabel)
         assertEquals(1, report.trackedDaysCount)
         assertEquals(480, report.totalOutageMinutes)
         assertEquals(960, report.totalPowerOnMinutes)
@@ -57,8 +61,16 @@ class ScheduleStatisticsTest {
         assertEquals(240, report.windowStats.minMinutes)
         assertEquals(240, report.windowStats.avgMinutes)
         assertEquals(240, report.windowStats.maxMinutes)
-        assertEquals("8 год", ScheduleStatisticsCalculator.formatDuration(report.totalOutageMinutes, isEnglish = false))
-        assertEquals("16h", ScheduleStatisticsCalculator.formatDuration(report.totalPowerOnMinutes, isEnglish = true))
+        assertEquals(listOf("02:00–06:00", "12:30–16:30"), report.dayIntervals.map { it.formatRange() })
+
+        // Day chart has 6 four-hour blocks (00-04 .. 20-24)
+        assertEquals(6, report.bars.size)
+        assertEquals(120, report.bars[0].outageMinutes)
+        assertEquals(120, report.bars[1].outageMinutes)
+        assertEquals(0, report.bars[2].outageMinutes)
+        assertEquals(210, report.bars[3].outageMinutes)
+        assertEquals(30, report.bars[4].outageMinutes)
+        assertEquals(0, report.bars[5].outageMinutes)
     }
 
     @Test
@@ -82,9 +94,9 @@ class ScheduleStatisticsTest {
 
     @Test
     fun windowDurationStats_mergesMidnightSpanningOutagesAcrossConsecutiveDays() {
-        val day1 = LocalDate.of(2026, 12, 1)
-        val day2 = LocalDate.of(2026, 12, 2)
-        val day3 = LocalDate.of(2026, 12, 3)
+        val day1 = LocalDate.of(2026, 12, 1) // Tue
+        val day2 = LocalDate.of(2026, 12, 2) // Wed
+        val day3 = LocalDate.of(2026, 12, 3) // Thu
 
         // Day 1: 08:00-09:30 (90m) and 22:00-24:00 (120m)
         // Day 2: 00:00-02:30 (150m -> merges with Day 1 to single 270m window!) and 14:00-17:00 (180m)
@@ -97,10 +109,8 @@ class ScheduleStatisticsTest {
 
         val report = ScheduleStatisticsCalculator.calculate(snapshots, StatsPeriod.WEEK, day3)
 
-        // Total outage minutes = 90 + 120 + 150 + 180 = 540m across 3 tracked days (4320m total)
         assertEquals(540, report.totalOutageMinutes)
         assertEquals(4320 - 540, report.totalPowerOnMinutes)
-        // Continuous outage windows: 90m, 270m (midnight-spanning!), 180m -> count=3, min=90, avg=180, max=270
         assertEquals(3, report.windowStats.outageCount)
         assertEquals(90, report.windowStats.minMinutes)
         assertEquals(180, report.windowStats.avgMinutes)
@@ -109,10 +119,6 @@ class ScheduleStatisticsTest {
 
     @Test
     fun weekdayAndMonthDayPatterns_identifyLeastAndMostOutageDays() {
-        // 2026-11-30 (Mon): 120m
-        // 2026-12-01 (Tue): 480m  <- most outages (both Tue & day 1)
-        // 2026-12-02 (Wed): 240m
-        // 2026-12-03 (Thu): 60m   <- least outages (both Thu & day 3)
         val mon = LocalDate.of(2026, 11, 30)
         val tue = LocalDate.of(2026, 12, 1)
         val wed = LocalDate.of(2026, 12, 2)
@@ -120,58 +126,71 @@ class ScheduleStatisticsTest {
 
         val snapshots = listOf(
             snap(mon, 0 to 120),
-            snap(tue, 0 to 240, 600 to 840),
-            snap(wed, 300 to 540),
-            snap(thu, 600 to 660)
+            snap(tue, 0 to 240, 600 to 840), // 480m
+            snap(wed, 300 to 540),           // 240m
+            snap(thu, 600 to 660)            // 60m
         )
 
-        val report = ScheduleStatisticsCalculator.calculate(snapshots, StatsPeriod.WEEK, thu)
+        val weekReport = ScheduleStatisticsCalculator.calculate(snapshots, StatsPeriod.WEEK, thu)
+        assertEquals("30.11–06.12", weekReport.periodLabel)
+        assertTrue(weekReport.weekdayPattern.hasComparison)
+        assertEquals(DayOfWeek.THURSDAY.value, weekReport.weekdayPattern.leastOutage?.key)
+        assertEquals(60, weekReport.weekdayPattern.leastOutage?.avgOutageMinutes)
+        assertEquals(DayOfWeek.TUESDAY.value, weekReport.weekdayPattern.mostOutage?.key)
+        assertEquals(480, weekReport.weekdayPattern.mostOutage?.avgOutageMinutes)
 
-        assertTrue(report.weekdayPattern.hasComparison)
-        assertEquals(DayOfWeek.THURSDAY.value, report.weekdayPattern.leastOutage?.key)
-        assertEquals(60, report.weekdayPattern.leastOutage?.avgOutageMinutes)
-        assertEquals(DayOfWeek.TUESDAY.value, report.weekdayPattern.mostOutage?.key)
-        assertEquals(480, report.weekdayPattern.mostOutage?.avgOutageMinutes)
-
-        assertTrue(report.monthDayPattern.hasComparison)
-        assertEquals(3, report.monthDayPattern.leastOutage?.key)
-        assertEquals(1, report.monthDayPattern.mostOutage?.key)
+        val decReport = ScheduleStatisticsCalculator.calculateForMonth(snapshots, YearMonth.of(2026, 12), thu, isEnglish = false)
+        assertEquals("Грудень 2026", decReport.periodLabel)
+        assertTrue(decReport.monthDayPattern.hasComparison)
+        assertEquals(3, decReport.monthDayPattern.leastOutage?.key)
+        assertEquals(1, decReport.monthDayPattern.mostOutage?.key)
     }
 
     @Test
-    fun perBarDetailExtraction_exposesExactIntervalsAndPreSelectsToday() {
-        val d1 = LocalDate.of(2026, 12, 1)
-        val d2 = LocalDate.of(2026, 12, 2)
+    fun buildPeriodPages_supportsHorizontalSwipeNavigationAcrossDaysWeeksAndMonths() {
+        val octDay = LocalDate.of(2026, 10, 15)
+        val novDay = LocalDate.of(2026, 11, 24)
+        val yesterday = LocalDate.of(2026, 12, 2)
         val today = LocalDate.of(2026, 12, 3)
 
         val snapshots = listOf(
-            snap(d1, 120 to 300),
-            snap(d2, 600 to 840),
+            snap(octDay, 60 to 300),
+            snap(novDay, 120 to 480),
+            snap(yesterday, 300 to 540),
             snap(today, 60 to 240, 900 to 1110)
         )
 
-        val weekReport = ScheduleStatisticsCalculator.calculate(snapshots, StatsPeriod.WEEK, today, isEnglish = false)
-        assertEquals(7, weekReport.bars.size)
-        assertEquals(6, weekReport.defaultSelectedBarIndex)
+        // Day pages: chronological oldest -> newest with Today/Yesterday tags on last two pages
+        val dayPages = ScheduleStatisticsCalculator.buildPeriodPages(snapshots, StatsPeriod.DAY, today)
+        assertTrue(dayPages.size >= 7)
+        val lastDay = dayPages.last()
+        val prevDay = dayPages[dayPages.lastIndex - 1]
+        assertEquals(today, lastDay.scopeStart)
+        assertEquals(RelativeDayTag.TODAY, lastDay.relativeDayTag)
+        assertEquals(390, lastDay.totalOutageMinutes)
+        assertEquals(yesterday, prevDay.scopeStart)
+        assertEquals(RelativeDayTag.YESTERDAY, prevDay.relativeDayTag)
+        assertEquals(240, prevDay.totalOutageMinutes)
 
-        val todayBar = weekReport.bars[weekReport.defaultSelectedBarIndex]
-        assertTrue(todayBar.isToday)
-        assertTrue(todayBar.hasData)
-        assertEquals("03.12.2026", todayBar.fullDateLabel)
-        assertEquals(390, todayBar.outageMinutes)
-        assertEquals(1050, todayBar.powerOnMinutes)
-        assertEquals(2, todayBar.outageCount)
-        assertEquals(180, todayBar.windowStats.minMinutes)
-        assertEquals(210, todayBar.windowStats.maxMinutes)
-        assertEquals(listOf("01:00–04:00", "15:00–18:30"), todayBar.intervals.map { it.formatRange() })
+        // Week pages: swipe back to previous week containing Nov 24
+        val weekPages = ScheduleStatisticsCalculator.buildPeriodPages(snapshots, StatsPeriod.WEEK, today)
+        assertTrue(weekPages.size >= 4)
+        assertEquals("30.11–06.12", weekPages.last().periodLabel)
+        assertEquals(240 + 390, weekPages.last().totalOutageMinutes)
+        val novWeek = weekPages.firstOrNull { !novDay.isBefore(it.scopeStart) && !novDay.isAfter(it.scopeEnd) }
+        assertNotNull(novWeek)
+        assertEquals(360, novWeek!!.totalOutageMinutes)
 
-        val monthReport = ScheduleStatisticsCalculator.calculate(snapshots, StatsPeriod.MONTH, today, isEnglish = true)
-        assertEquals(6, monthReport.bars.size)
-        val latestBucket = monthReport.bars[monthReport.defaultSelectedBarIndex]
-        assertTrue(latestBucket.isToday)
-        assertEquals(3, latestBucket.trackedDaysInBar)
-        assertEquals(180 + 240 + 390, latestBucket.outageMinutes)
-        assertEquals(4, latestBucket.intervals.size)
+        // Month pages: Oct -> Nov -> Dec in chronological order
+        val monthPages = ScheduleStatisticsCalculator.buildPeriodPages(snapshots, StatsPeriod.MONTH, today, isEnglish = true)
+        assertEquals(3, monthPages.size)
+        assertEquals("October 2026", monthPages[0].periodLabel)
+        assertEquals(240, monthPages[0].totalOutageMinutes)
+        assertEquals("November 2026", monthPages[1].periodLabel)
+        assertEquals(360, monthPages[1].totalOutageMinutes)
+        assertEquals("December 2026", monthPages[2].periodLabel)
+        assertEquals(240 + 390, monthPages[2].totalOutageMinutes)
+        assertEquals(6, monthPages[2].bars.size)
     }
 
     @Test

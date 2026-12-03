@@ -127,6 +127,7 @@ fun SettingsAccordionCard(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    showStatusIcon: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val chevronRotation by animateFloatAsState(
@@ -158,13 +159,15 @@ fun SettingsAccordionCard(
             )
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = if (isComplete) Icons.Rounded.Check else Icons.AutoMirrored.Filled.HelpOutline,
-                    contentDescription = null,
-                    tint = if (isComplete) CheckGreen else AccentAmber,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
+                if (showStatusIcon) {
+                    Icon(
+                        imageVector = if (isComplete) Icons.Rounded.Check else Icons.AutoMirrored.Filled.HelpOutline,
+                        contentDescription = null,
+                        tint = if (isComplete) CheckGreen else AccentAmber,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
                 Icon(
                     imageVector = Icons.Default.KeyboardArrowDown,
                     contentDescription = null,

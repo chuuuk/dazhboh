@@ -114,6 +114,15 @@ private data class ChangelogRelease(
 
 private val changelogReleasesUk = listOf(
     ChangelogRelease(
+        version = "v1.2.1",
+        tag = null,
+        bullets = listOf(
+            "Оновлено режими «День / Тиждень / Місяць» у спойлері «Статистика»: у «Дні» шкала показує зелений і червоний баланс з карткою деталей дня, а в «Тижні» та «Місяці» — чистий червоний індикатор часу без світла та повне зведення періоду.",
+            "Додано плавну горизонтальну навігацію свайпами (та стрілками) по днях, тижнях і місяцях зі збереженням клікабельності стовпців графіка та без конфліктів із вертикальним прокручуванням.",
+            "Очищено оформлення «Статистики»: прибрано зелену галочку із заголовка спойлера (залишився лише шеврон) та напівпрозорий зовнішній ореол навколо вибраного стовпця."
+        )
+    ),
+    ChangelogRelease(
         version = "v1.2.0",
         tag = null,
         bullets = listOf(
@@ -305,6 +314,15 @@ private val changelogReleasesUk = listOf(
 )
 
 private val changelogReleasesEn = listOf(
+    ChangelogRelease(
+        version = "v1.2.1",
+        tag = null,
+        bullets = listOf(
+            "Unified Day / Week / Month modes in the Statistics spoiler: Day mode shows the green/red power balance and day details card, while Week and Month modes show a clean red outage-only indicator and full period summaries.",
+            "Added smooth horizontal swipe (and arrow) navigation across days, weeks, and months while keeping bar taps responsive and conflict-free with vertical scrolling.",
+            "Cleaned up Statistics styling by removing the green checkmark from the Statistics spoiler header (chevron only) and removing the translucent outer halo around selected chart bars."
+        )
+    ),
     ChangelogRelease(
         version = "v1.2.0",
         tag = null,

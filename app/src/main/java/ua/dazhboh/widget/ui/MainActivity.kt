@@ -381,9 +381,9 @@ private fun MainScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Collapsible local Statistics spoiler (Day / Week / Month, interactive bar chart & drill-down)
+            // Collapsible local Statistics spoiler (Day / Week / Month, swipeable pager & clickable chart)
             StatisticsCard(
-                report = uiState.statisticsReport,
+                pages = uiState.statisticsPages,
                 selectedPeriod = uiState.statsPeriod,
                 onSelectPeriod = viewModel::onStatsPeriodChange,
                 onClearHistory = viewModel::clearStatisticsHistory,
