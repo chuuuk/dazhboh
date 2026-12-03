@@ -68,7 +68,17 @@ class ScheduleHistoryRepository(
             ) {
                 return
             }
-            byDate[snapshot.dateIso] = snapshot
+            val merged = if (existing != null) {
+                snapshot.copy(
+                    scheduleChangeCount = maxOf(
+                        snapshot.scheduleChangeCount,
+                        existing.scheduleChangeCount + 1
+                    )
+                )
+            } else {
+                snapshot
+            }
+            byDate[snapshot.dateIso] = merged
             pruneOldLocked(byDate)
             emitted = buildSnapshotMapLocked()
         }
@@ -116,12 +126,20 @@ class ScheduleHistoryRepository(
             val byDate = store.getOrPut(key) { LinkedHashMap() }
             for (snap in newSnapshots) {
                 val existing = byDate[snap.dateIso]
-                if (existing == null ||
+                if (existing == null) {
+                    byDate[snap.dateIso] = snap
+                    changed = true
+                } else if (
                     existing.outageWindows != snap.outageWindows ||
                     existing.totalDayMinutes != snap.totalDayMinutes ||
                     existing.isEmergency != snap.isEmergency
                 ) {
-                    byDate[snap.dateIso] = snap
+                    byDate[snap.dateIso] = snap.copy(
+                        scheduleChangeCount = maxOf(
+                            snap.scheduleChangeCount,
+                            existing.scheduleChangeCount + 1
+                        )
+                    )
                     changed = true
                 }
             }
@@ -199,9 +217,18 @@ class ScheduleHistoryRepository(
                 val byDate = store.getOrPut(addrKey) { LinkedHashMap() }
                 for (snap in loadedList) {
                     val existing = byDate[snap.dateIso]
-                    // Prefer newer in-memory record if already recorded before disk load finished
-                    if (existing == null || snap.updatedAtEpochMs > existing.updatedAtEpochMs) {
+                    // Prefer newer in-memory record if already recorded before disk load finished,
+                    // while preserving the highest known schedule change count for that day.
+                    if (existing == null) {
                         byDate[snap.dateIso] = snap
+                    } else if (snap.updatedAtEpochMs > existing.updatedAtEpochMs) {
+                        byDate[snap.dateIso] = snap.copy(
+                            scheduleChangeCount = maxOf(snap.scheduleChangeCount, existing.scheduleChangeCount)
+                        )
+                    } else if (snap.scheduleChangeCount > existing.scheduleChangeCount) {
+                        byDate[snap.dateIso] = existing.copy(
+                            scheduleChangeCount = snap.scheduleChangeCount
+                        )
                     }
                 }
                 pruneOldLocked(byDate)
@@ -261,6 +288,7 @@ class ScheduleHistoryRepository(
                                     put("dayMin", snap.totalDayMinutes)
                                     put("emergency", snap.isEmergency)
                                     put("updated", snap.updatedAtEpochMs)
+                                    put("changes", snap.scheduleChangeCount)
                                     put("outages", buildJsonArray {
                                         for (w in snap.outageWindows) {
                                             add(buildJsonArray {
@@ -295,6 +323,7 @@ class ScheduleHistoryRepository(
                         val dayMin = obj["dayMin"]?.jsonPrimitive?.intOrNull ?: 1440
                         val emergency = obj["emergency"]?.jsonPrimitive?.booleanOrNull ?: false
                         val updated = obj["updated"]?.jsonPrimitive?.longOrNull ?: 0L
+                        val changes = (obj["changes"]?.jsonPrimitive?.intOrNull ?: 0).coerceAtLeast(0)
                         val outages = obj["outages"]?.jsonArray.orEmpty().mapNotNull { wEl ->
                             val pair = wEl.jsonArray
                             val s = pair.getOrNull(0)?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
@@ -307,7 +336,8 @@ class ScheduleHistoryRepository(
                             totalDayMinutes = dayMin,
                             outageWindows = outages,
                             isEmergency = emergency,
-                            updatedAtEpochMs = updated
+                            updatedAtEpochMs = updated,
+                            scheduleChangeCount = changes
                         )
                     }
                     if (list.isNotEmpty()) {

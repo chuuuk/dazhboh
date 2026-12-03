@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -12,9 +13,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -50,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,19 +60,34 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.launch
 import ua.dazhboh.widget.R
+import ua.dazhboh.widget.data.stats.DaySegmentItem
 import ua.dazhboh.widget.data.stats.PatternSummary
 import ua.dazhboh.widget.data.stats.RelativeDayTag
 import ua.dazhboh.widget.data.stats.ScheduleStatisticsCalculator
@@ -92,8 +109,12 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 private val OutageCoral = Color(0xFFE5484D)
-private val OutageAmberBar = Color(0xFFF2A23A)
 private val EmptyBarTrack = Color(0xFFEAE2C8)
+private val StatsPopoverBg = Color(0xFFFFFDF7)
+private val StatsPopoverBorder = Color(0xFFE5DEC9)
+private val StatsPopoverStateText = Color(0xFF374151)
+private val StatsPopoverRangeText = Color(0xFF1F2937)
+private val StatsPopoverDurationText = Color(0xFF4B5563)
 private val TileShape = RoundedCornerShape(14.dp)
 private val ChipShape = RoundedCornerShape(10.dp)
 private val DashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
@@ -180,7 +201,6 @@ fun StatisticsCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             // 4. Horizontally swipeable pager across Days / Weeks / Months
-            //    Each page holds its interactive clickable bar chart + period-specific bottom card
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = 1,
@@ -192,6 +212,7 @@ fun StatisticsCard(
                 val pageReport = safePages.getOrNull(pageIndex) ?: activeReport
                 StatisticsPeriodPageContent(
                     report = pageReport,
+                    isActivePage = pageIndex == pagerState.currentPage,
                     isEnglish = isEnglish
                 )
             }
@@ -403,7 +424,7 @@ private fun SymmetricPeriodRatioBar(
                     )
                 }
             } else {
-                // Week & Month modes: clean red-only outage indicator over neutral track (no green segment)
+                // Week & Month modes: clean red-only outage indicator over neutral track
                 drawRoundRect(
                     color = EmptyBarTrack,
                     topLeft = Offset.Zero,
@@ -499,36 +520,62 @@ private fun RatioLegendLabel(
 @Composable
 private fun StatisticsPeriodPageContent(
     report: ScheduleStatisticsReport,
+    isActivePage: Boolean,
     isEnglish: Boolean
 ) {
-    // Tapping a bar highlights it and shows bar-specific drill-down; tapping again returns to period summary
-    var tappedBarIndex by remember(report.pageId) { mutableStateOf<Int?>(null) }
+    when (report.period) {
+        StatsPeriod.DAY -> {
+            // Day mode: interactive segment bar chart with main-widget-style popover + STATIC day summary card
+            var selectedSegmentIdx by remember(report.pageId) { mutableStateOf<Int?>(null) }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        // Interactive clickable bar chart (clean bars, zero outer halo!)
-        InteractiveOutageBarChart(
-            bars = report.bars,
-            maxBarMinutes = report.maxBarOutageMinutes,
-            avgBarMinutes = report.averageBarOutageMinutes,
-            selectedIndex = tappedBarIndex,
-            onSelectBar = { idx ->
-                tappedBarIndex = if (tappedBarIndex == idx) null else idx
-            },
-            isEnglish = isEnglish
-        )
+            // Dismiss any open popover when swiping away from this day page
+            LaunchedEffect(isActivePage) {
+                if (!isActivePage && selectedSegmentIdx != null) {
+                    selectedSegmentIdx = null
+                }
+            }
 
-        Spacer(modifier = Modifier.height(10.dp))
+            Column(modifier = Modifier.fillMaxWidth()) {
+                DaySegmentBarChart(
+                    segments = report.daySegments,
+                    maxScaleMinutes = report.maxBarScaleMinutes,
+                    selectedIndex = selectedSegmentIdx,
+                    onSelectSegment = { idx ->
+                        selectedSegmentIdx = if (selectedSegmentIdx == idx) null else idx
+                    },
+                    onDismissPopover = { selectedSegmentIdx = null },
+                    isEnglish = isEnglish
+                )
 
-        // Period-specific bottom card (Day details in Day mode, Week summary in Week mode, Month summary in Month mode)
-        when (report.period) {
-            StatsPeriod.DAY -> {
-                DayDetailsBottomCard(
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Static Day summary card — never changes when tapping segments
+                StaticDaySummaryBottomCard(
                     report = report,
-                    highlightedBar = tappedBarIndex?.let { report.bars.getOrNull(it) },
                     isEnglish = isEnglish
                 )
             }
-            StatsPeriod.WEEK, StatsPeriod.MONTH -> {
+        }
+
+        StatsPeriod.WEEK, StatsPeriod.MONTH -> {
+            var tappedBarIndex by remember(report.pageId) { mutableStateOf<Int?>(null) }
+            val isMonthMode = report.period == StatsPeriod.MONTH
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                PairedPowerBarChart(
+                    bars = report.bars,
+                    maxScaleMinutes = report.maxBarScaleMinutes,
+                    avgOutageMinutes = report.averageBarOutageMinutes,
+                    isMonthMode = isMonthMode,
+                    selectedIndex = tappedBarIndex,
+                    onSelectBar = { idx ->
+                        tappedBarIndex = if (tappedBarIndex == idx) null else idx
+                    },
+                    isEnglish = isEnglish
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
                 PeriodSummaryBottomCard(
                     report = report,
                     tappedBar = tappedBarIndex?.let { report.bars.getOrNull(it) },
@@ -616,25 +663,28 @@ private fun SlidingPeriodSegmentedPill(
     }
 }
 
+/**
+ * Interactive Day segment bar chart:
+ * - Each contiguous Power ON (green) or Power OFF (red) interval is a crisp clickable vertical bar.
+ * - Tapping a bar displays a floating main-widget-style popover (`DaySegmentPopover`) showing status,
+ *   exact time range, and formatted duration — never altering the static bottom summary card.
+ */
 @Composable
-private fun InteractiveOutageBarChart(
-    bars: List<StatsBarItem>,
-    maxBarMinutes: Int,
-    avgBarMinutes: Float,
+private fun DaySegmentBarChart(
+    segments: List<DaySegmentItem>,
+    maxScaleMinutes: Int,
     selectedIndex: Int?,
-    onSelectBar: (Int) -> Unit,
+    onSelectSegment: (Int) -> Unit,
+    onDismissPopover: () -> Unit,
     isEnglish: Boolean
 ) {
-    val safeMax = maxBarMinutes.coerceAtLeast(60).toFloat()
-    val avgFractionTarget = (avgBarMinutes / safeMax).coerceIn(0f, 1f)
-    val animatedAvgFraction by animateFloatAsState(
-        targetValue = avgFractionTarget,
-        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
-        label = "avgLineFraction"
-    )
-
+    val safeMax = maxScaleMinutes.coerceAtLeast(120).toFloat()
     val chartAreaHeight = 122.dp
     val density = LocalDensity.current
+    val barCentersPx = remember(segments) { mutableStateMapOf<Int, Float>() }
+    val popoverVisibleState = remember { MutableTransitionState(false) }
+    var displayedSegment by remember(segments) { mutableStateOf<DaySegmentItem?>(null) }
+    var displayedAnchorCenterPx by remember(segments) { mutableStateOf(0f) }
 
     Column(
         modifier = Modifier
@@ -650,16 +700,644 @@ private fun InteractiveOutageBarChart(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = locString(R.string.stats_chart_title),
+                text = locString(R.string.stats_day_chart_title),
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = TextDark
             )
-            if (avgBarMinutes > 0f) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CompactLegendDot(CheckGreen, locString(R.string.stats_with_power))
+                CompactLegendDot(OutageCoral, locString(R.string.stats_without_power))
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(chartAreaHeight)
+        ) {
+            val totalWidthPx = with(density) { maxWidth.toPx() }
+            val chartHeightPx = with(density) { chartAreaHeight.toPx() }
+            val topPaddingPx = with(density) { 10.dp.toPx() }
+            val bottomPaddingPx = with(density) { 4.dp.toPx() }
+            val usableHeightPx = (chartHeightPx - topPaddingPx - bottomPaddingPx).coerceAtLeast(1f)
+
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val baseLineY = chartHeightPx - bottomPaddingPx
+                drawLine(
+                    color = ScreenBorder.copy(alpha = 0.7f),
+                    start = Offset(0f, baseLineY),
+                    end = Offset(size.width, baseLineY),
+                    strokeWidth = 1.dp.toPx()
+                )
+                val midY = baseLineY - usableHeightPx * 0.5f
+                drawLine(
+                    color = ScreenBorder.copy(alpha = 0.35f),
+                    start = Offset(0f, midY),
+                    end = Offset(size.width, midY),
+                    strokeWidth = 1.dp.toPx()
+                )
+            }
+
+            if (segments.isEmpty()) {
+                // Balanced placeholder bars when no schedule is saved for this day
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    repeat(6) {
+                        Canvas(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .padding(top = 10.dp, bottom = 4.dp)
+                        ) {
+                            val barWidth = (size.width * 0.62f).coerceIn(10.dp.toPx(), 28.dp.toPx())
+                            val left = (size.width - barWidth) / 2f
+                            val barHeight = 6.dp.toPx()
+                            drawRoundRect(
+                                color = EmptyBarTrack,
+                                topLeft = Offset(left, size.height - barHeight),
+                                size = Size(barWidth, barHeight),
+                                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                            )
+                        }
+                    }
+                }
+            } else {
+                val horizontalGap = if (segments.size > 7) 4.dp else 6.dp
+                val hasSelection = selectedIndex != null
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(horizontalGap),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    segments.forEachIndexed { index, seg ->
+                        val isSelected = selectedIndex == index
+                        val targetFraction = (seg.durationMinutes.toFloat() / safeMax).coerceIn(0.10f, 1f)
+                        val animatedFraction by animateFloatAsState(
+                            targetValue = targetFraction,
+                            animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
+                            label = "daySegH_${seg.id}"
+                        )
+
+                        val baseColor = if (seg.isPowerOn) CheckGreen else OutageCoral
+                        val targetAlpha = when {
+                            isSelected -> 1f
+                            hasSelection -> 0.50f
+                            else -> 0.92f
+                        }
+                        val animatedColor by animateColorAsState(
+                            targetValue = baseColor.copy(alpha = targetAlpha),
+                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                            label = "daySegC_${seg.id}"
+                        )
+                        val interaction = remember(seg.id) { MutableInteractionSource() }
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .onGloballyPositioned { coords ->
+                                    val center = coords.positionInParent().x + coords.size.width / 2f
+                                    if (barCentersPx[index] != center) {
+                                        barCentersPx[index] = center
+                                    }
+                                }
+                                .clickable(
+                                    interactionSource = interaction,
+                                    indication = null,
+                                    onClick = { onSelectSegment(index) }
+                                ),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(top = 10.dp, bottom = 4.dp)
+                            ) {
+                                val widthFactor = if (segments.size == 1) 0.42f else 0.68f
+                                val barWidth = (size.width * widthFactor).coerceIn(10.dp.toPx(), 42.dp.toPx())
+                                val left = (size.width - barWidth) / 2f
+                                val barHeight = (size.height * animatedFraction).coerceAtLeast(10.dp.toPx())
+                                val top = (size.height - barHeight).coerceAtLeast(0f)
+                                val radius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+
+                                drawRoundRect(
+                                    color = animatedColor,
+                                    topLeft = Offset(left, top),
+                                    size = Size(barWidth, barHeight),
+                                    cornerRadius = radius
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Sync popover enter/exit transitions smoothly with segment selection
+                val selectedSegment = selectedIndex?.let { segments.getOrNull(it) }
+                LaunchedEffect(selectedIndex, selectedSegment, totalWidthPx) {
+                    if (selectedIndex != null && selectedSegment != null) {
+                        val fallbackCenter = totalWidthPx * ((selectedIndex + 0.5f) / segments.size.coerceAtLeast(1))
+                        displayedSegment = selectedSegment
+                        displayedAnchorCenterPx = barCentersPx[selectedIndex] ?: fallbackCenter
+                        popoverVisibleState.targetState = true
+                    } else {
+                        popoverVisibleState.targetState = false
+                    }
+                }
+
+                val segForPopover = displayedSegment
+                if (segForPopover != null && (popoverVisibleState.currentState || popoverVisibleState.targetState)) {
+                    DaySegmentPopover(
+                        segment = segForPopover,
+                        anchorCenterXPx = displayedAnchorCenterPx,
+                        visibleState = popoverVisibleState,
+                        isEnglish = isEnglish,
+                        onDismiss = onDismissPopover
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        if (segments.isEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf("00–04", "04–08", "08–12", "12–16", "16–20", "20–24").forEach { lbl ->
+                    Text(
+                        text = lbl,
+                        fontSize = 10.sp,
+                        color = TextMuted,
+                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        } else {
+            val useStartOnly = segments.size > 6
+            val horizontalGap = if (segments.size > 7) 4.dp else 6.dp
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(horizontalGap)
+            ) {
+                segments.forEachIndexed { index, seg ->
+                    val isSelected = selectedIndex == index
+                    val labelColor by animateColorAsState(
+                        targetValue = if (isSelected) TextDark else TextMuted,
+                        animationSpec = tween(durationMillis = 180),
+                        label = "daySegLbl_${seg.id}"
+                    )
+                    val interaction = remember(seg.id, "lbl") { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                onClick = { onSelectSegment(index) }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (useStartOnly) seg.formatStartHourLabel() else seg.formatCompactLabel(),
+                            fontSize = if (useStartOnly) 9.5.sp else 10.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            color = labelColor,
+                            maxLines = 1,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Floating callout popover matching the main widget's `TimelineStrip` tooltip aesthetic:
+ * - Warm off-white rounded surface (`#FFFDF7`), subtle border (`#E5DEC9`), soft shadow, and triangle tail
+ * - Row 1: status color dot + `Зі світлом` / `Без світла` (or EN `Power on` / `Power off`)
+ * - Row 2: bold time range (`HH:mm–HH:mm`)
+ * - Row 3: exact formatted duration (`6 год`, `2 год 30 хв`, etc.)
+ */
+@Composable
+private fun DaySegmentPopover(
+    segment: DaySegmentItem,
+    anchorCenterXPx: Float,
+    visibleState: MutableTransitionState<Boolean>,
+    isEnglish: Boolean,
+    onDismiss: () -> Unit
+) {
+    val density = LocalDensity.current
+    val tailWidthDp = 12.dp
+    val tailHeightDp = 7.dp
+    val cornerRadiusDp = 16.dp
+    val shadowPadDp = 6.dp
+    val shadowPadPx = with(density) { shadowPadDp.toPx() }
+    val tailGapPx = with(density) { 2.dp.roundToPx() }
+    val minTailInsetPx = with(density) { (cornerRadiusDp + tailWidthDp / 2 + 2.dp).toPx() }
+
+    var tailCenterXInCardPx by remember(anchorCenterXPx) { mutableStateOf<Float?>(null) }
+
+    val positionProvider = remember(anchorCenterXPx, tailGapPx) {
+        object : PopupPositionProvider {
+            override fun calculatePosition(
+                anchorBounds: IntRect,
+                windowSize: IntSize,
+                layoutDirection: LayoutDirection,
+                popupContentSize: IntSize
+            ): IntOffset {
+                val targetCenterX = anchorBounds.left + anchorCenterXPx.roundToInt()
+                val padInt = shadowPadPx.roundToInt()
+                val minX = anchorBounds.left - padInt
+                val maxX = (anchorBounds.right + padInt - popupContentSize.width).coerceAtLeast(minX)
+                val popupX = (targetCenterX - popupContentSize.width / 2).coerceIn(minX, maxX)
+                val popupY = (anchorBounds.top - popupContentSize.height - tailGapPx).coerceAtLeast(0)
+
+                val cardWidth = (popupContentSize.width - padInt * 2).coerceAtLeast(1)
+                val rawTailX = (targetCenterX - (popupX + padInt)).toFloat()
+                val maxTailX = (cardWidth - minTailInsetPx).coerceAtLeast(minTailInsetPx)
+                tailCenterXInCardPx = rawTailX.coerceIn(minTailInsetPx, maxTailX)
+
+                return IntOffset(popupX, popupY)
+            }
+        }
+    }
+
+    val dotColor = if (segment.isPowerOn) CheckGreen else OutageCoral
+    val stateLabel = if (segment.isPowerOn) {
+        locString(R.string.strip_state_on)
+    } else {
+        locString(R.string.strip_state_off)
+    }
+    val rangeText = segment.formatRange()
+    val durationText = ScheduleStatisticsCalculator.formatDuration(segment.durationMinutes, isEnglish)
+    val cardShape = RoundedCornerShape(cornerRadiusDp)
+
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(
+            focusable = true,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true
+        )
+    ) {
+        val dismissInteraction = remember { MutableInteractionSource() }
+        var cardWidthPx by remember { mutableStateOf(0) }
+
+        AnimatedVisibility(
+            visibleState = visibleState,
+            enter = fadeIn(tween(160)) + scaleIn(
+                initialScale = 0.92f,
+                transformOrigin = TransformOrigin(0.5f, 1f),
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 500f)
+            ),
+            exit = fadeOut(tween(120)) + scaleOut(
+                targetScale = 0.94f,
+                transformOrigin = TransformOrigin(0.5f, 1f),
+                animationSpec = tween(120)
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(start = shadowPadDp, end = shadowPadDp, top = shadowPadDp)
+                    .clickable(
+                        interactionSource = dismissInteraction,
+                        indication = null,
+                        onClick = onDismiss
+                    )
+            ) {
+                Column(
+                    modifier = Modifier
+                        .onGloballyPositioned { cardWidthPx = it.size.width }
+                        .shadow(elevation = 8.dp, shape = cardShape, clip = false)
+                        .background(StatsPopoverBg, cardShape)
+                        .border(1.dp, StatsPopoverBorder, cardShape)
+                        .padding(horizontal = 15.dp, vertical = 11.dp)
+                ) {
+                    // Row 1: Dot + status label ("Зі світлом" / "Без світла")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .background(dotColor, CircleShape)
+                        )
+                        Spacer(modifier = Modifier.width(7.dp))
+                        Text(
+                            text = stateLabel,
+                            color = StatsPopoverStateText,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(3.dp))
+
+                    // Row 2: Bold time span
+                    Text(
+                        text = rangeText,
+                        color = StatsPopoverRangeText,
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    // Row 3: Exact formatted duration
+                    Text(
+                        text = durationText,
+                        color = StatsPopoverDurationText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Normal,
+                        maxLines = 1
+                    )
+                }
+
+                // Downward-pointing triangle tail seamlessly joining card bottom border
+                if (cardWidthPx > 0) {
+                    val tailHalfWidthPx = with(density) { (tailWidthDp / 2).toPx() }
+                    val centerPx = tailCenterXInCardPx ?: (cardWidthPx / 2f)
+                    val tailStartDp = with(density) { (centerPx - tailHalfWidthPx).coerceAtLeast(0f).toDp() }
+
+                    Canvas(
+                        modifier = Modifier
+                            .offset(x = tailStartDp, y = (-1.5).dp)
+                            .width(tailWidthDp)
+                            .height(tailHeightDp)
+                    ) {
+                        val w = size.width
+                        val h = size.height
+                        val fillPath = Path().apply {
+                            moveTo(0f, 0f)
+                            lineTo(w, 0f)
+                            lineTo(w / 2f, h)
+                            close()
+                        }
+                        drawPath(path = fillPath, color = StatsPopoverBg)
+
+                        val strokePath = Path().apply {
+                            moveTo(0f, 0f)
+                            lineTo(w / 2f, h)
+                            lineTo(w, 0f)
+                        }
+                        drawPath(
+                            path = strokePath,
+                            color = StatsPopoverBorder,
+                            style = Stroke(
+                                width = 1.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Static Day overview card:
+ * Displays overall day metrics (outages count, total time without/with power, min/avg/max outage
+ * duration, and logged schedule-change indicator) and never changes when tapping chart segments.
+ */
+@Composable
+private fun StaticDaySummaryBottomCard(
+    report: ScheduleStatisticsReport,
+    isEnglish: Boolean
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(TileShape)
+            .background(ScreenBg.copy(alpha = 0.65f), TileShape)
+            .border(1.dp, CardBorder, TileShape)
+            .padding(12.dp)
+    ) {
+        // Header row: Date + Today/Yesterday tag + total outages count
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = report.periodLabel,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextDark
+                )
+                val badgeText = when (report.relativeDayTag) {
+                    RelativeDayTag.TODAY -> locString(R.string.today_prefix)
+                    RelativeDayTag.YESTERDAY -> locString(R.string.stats_yesterday_tag)
+                    RelativeDayTag.NONE -> null
+                }
+                if (badgeText != null) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(AccentAmber.copy(alpha = 0.24f), CircleShape)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = badgeText,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextDark
+                        )
+                    }
+                }
+            }
+
+            if (report.hasData) {
+                val count = report.windowStats.outageCount
+                Text(
+                    text = locString(R.string.stats_outages_count, count),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (count == 0) CheckGreen else OutageCoral
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        if (!report.hasData) {
+            Text(
+                text = locString(R.string.stats_bar_no_data),
+                fontSize = 12.sp,
+                color = TextMuted
+            )
+        } else {
+            // Total time without power & total time with power
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "${locString(R.string.stats_without_power)}: ${ScheduleStatisticsCalculator.formatDuration(report.totalOutageMinutes, isEnglish)}",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (report.totalOutageMinutes > 0) OutageCoral else CheckGreen
+                )
+                Text(
+                    text = "${locString(R.string.stats_with_power)}: ${ScheduleStatisticsCalculator.formatDuration(report.totalPowerOnMinutes, isEnglish)}",
+                    fontSize = 12.sp,
+                    color = TextDark
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Shortest (Min) / Average (Avg) / Longest (Max) outage duration
+            val minStr = report.windowStats.minMinutes?.let { ScheduleStatisticsCalculator.formatDuration(it, isEnglish) } ?: "—"
+            val avgStr = report.windowStats.avgMinutes?.let { ScheduleStatisticsCalculator.formatDuration(it, isEnglish) } ?: "—"
+            val maxStr = report.windowStats.maxMinutes?.let { ScheduleStatisticsCalculator.formatDuration(it, isEnglish) } ?: "—"
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ChipShape)
+                    .background(CardBg, ChipShape)
+                    .border(1.dp, InputBorder, ChipShape)
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CompactStatCell(locString(R.string.stats_window_min), minStr, Modifier.weight(1f))
+                Box(modifier = Modifier.width(1.dp).height(20.dp).background(ScreenBorder))
+                CompactStatCell(locString(R.string.stats_window_avg), avgStr, Modifier.weight(1f))
+                Box(modifier = Modifier.width(1.dp).height(20.dp).background(ScreenBorder))
+                CompactStatCell(locString(R.string.stats_window_max), maxStr, Modifier.weight(1f))
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Schedule change indicator for this day
+            val changesDotColor = if (report.hasScheduleChanges) AccentAmber else CheckGreen
+            val changesBgColor = if (report.hasScheduleChanges) {
+                AccentAmber.copy(alpha = 0.14f)
+            } else {
+                CardBg
+            }
+            val changesBorderColor = if (report.hasScheduleChanges) {
+                AccentAmber.copy(alpha = 0.35f)
+            } else {
+                InputBorder
+            }
+            val changesLabel = if (report.hasScheduleChanges) {
+                locString(R.string.stats_schedule_changes_logged, report.scheduleChangesCount)
+            } else {
+                locString(R.string.stats_schedule_changes_none)
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ChipShape)
+                    .background(changesBgColor, ChipShape)
+                    .border(1.dp, changesBorderColor, ChipShape)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(changesDotColor, CircleShape)
+                )
+                Spacer(modifier = Modifier.width(7.dp))
+                Text(
+                    text = changesLabel,
+                    fontSize = 11.5.sp,
+                    fontWeight = if (report.hasScheduleChanges) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (report.hasScheduleChanges) TextDark else TextMuted,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Paired side-by-side Green (power on) & Red (power off) bar chart for Week and Month modes:
+ * - Week mode (7 days): generous spacing and crisp wider paired bars with weekday labels.
+ * - Month mode (28–31 days): automatically switches to slim paired bars with tight spacing and
+ *   non-overlapping milestone day labels (`1`, `5`, `10`, `15`, `20`, `25`, `end`).
+ */
+@Composable
+private fun PairedPowerBarChart(
+    bars: List<StatsBarItem>,
+    maxScaleMinutes: Int,
+    avgOutageMinutes: Float,
+    isMonthMode: Boolean,
+    selectedIndex: Int?,
+    onSelectBar: (Int) -> Unit,
+    isEnglish: Boolean
+) {
+    val safeMax = maxScaleMinutes.coerceAtLeast(1440).toFloat()
+    val avgFractionTarget = (avgOutageMinutes / safeMax).coerceIn(0f, 1f)
+    val animatedAvgFraction by animateFloatAsState(
+        targetValue = avgFractionTarget,
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        label = "pairedAvgLine"
+    )
+
+    val chartAreaHeight = 122.dp
+    val density = LocalDensity.current
+    val interSlotSpacing = if (isMonthMode) 1.5.dp else 6.dp
+    val hasSelection = selectedIndex != null
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(TileShape)
+            .background(InputBg, TileShape)
+            .border(1.dp, InputBorder, TileShape)
+            .padding(start = 10.dp, end = 10.dp, top = 11.dp, bottom = 9.dp)
+    ) {
+        // Header row: paired bar legend + dashed average badge
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CompactLegendDot(CheckGreen, locString(R.string.stats_with_power))
+                CompactLegendDot(OutageCoral, locString(R.string.stats_without_power))
+            }
+            if (avgOutageMinutes > 0f) {
                 Text(
                     text = locString(
                         R.string.stats_chart_avg_badge,
-                        ScheduleStatisticsCalculator.formatCompactHours(avgBarMinutes.roundToInt(), isEnglish)
+                        ScheduleStatisticsCalculator.formatCompactHours(avgOutageMinutes.roundToInt(), isEnglish)
                     ),
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Medium,
@@ -708,42 +1386,57 @@ private fun InteractiveOutageBarChart(
                 }
             }
 
-            // Clickable bars — crisp edges strictly inside bar bounds (no translucent outer halo)
+            // Paired Green (power ON) + Red (power OFF) bars side-by-side (zero outer halo)
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(horizontal = if (isMonthMode) 0.dp else 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(interSlotSpacing),
                 verticalAlignment = Alignment.Bottom
             ) {
                 bars.forEachIndexed { index, bar ->
                     val isSelected = selectedIndex == index
-                    val targetHeightFraction = if (bar.hasData) {
-                        if (bar.outageMinutes > 0) {
-                            (bar.outageMinutes.toFloat() / safeMax).coerceIn(0.08f, 1f)
-                        } else {
-                            0.07f
-                        }
+
+                    val targetOnFrac = if (bar.hasData && bar.powerOnMinutes > 0) {
+                        (bar.powerOnMinutes.toFloat() / safeMax).coerceIn(0.05f, 1f)
                     } else {
-                        0.05f
+                        0f
+                    }
+                    val targetOffFrac = if (bar.hasData && bar.outageMinutes > 0) {
+                        (bar.outageMinutes.toFloat() / safeMax).coerceIn(0.05f, 1f)
+                    } else {
+                        0f
                     }
 
-                    val animatedHeightFraction by animateFloatAsState(
-                        targetValue = targetHeightFraction,
+                    val animOnFrac by animateFloatAsState(
+                        targetValue = targetOnFrac,
                         animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
-                        label = "barHeight_${bar.id}"
+                        label = "pairOn_${bar.id}"
+                    )
+                    val animOffFrac by animateFloatAsState(
+                        targetValue = targetOffFrac,
+                        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                        label = "pairOff_${bar.id}"
                     )
 
-                    val targetColor = when {
-                        !bar.hasData -> if (isSelected) CardBorder else EmptyBarTrack
-                        bar.outageMinutes == 0 -> if (isSelected) CheckGreen else CheckGreen.copy(alpha = 0.58f)
-                        isSelected -> OutageCoral
-                        else -> OutageAmberBar.copy(alpha = 0.88f)
+                    val pairAlpha = when {
+                        isSelected -> 1f
+                        hasSelection -> 0.48f
+                        else -> 0.92f
                     }
-                    val animatedBarColor by animateColorAsState(
-                        targetValue = targetColor,
-                        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                        label = "barColor_${bar.id}"
+                    val greenColor by animateColorAsState(
+                        targetValue = if (bar.hasData) CheckGreen.copy(alpha = pairAlpha) else EmptyBarTrack,
+                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                        label = "pairGreenC_${bar.id}"
+                    )
+                    val redColor by animateColorAsState(
+                        targetValue = if (bar.hasData && bar.outageMinutes > 0) {
+                            OutageCoral.copy(alpha = pairAlpha)
+                        } else {
+                            EmptyBarTrack.copy(alpha = if (hasSelection && !isSelected) 0.5f else 1f)
+                        },
+                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                        label = "pairRedC_${bar.id}"
                     )
 
                     val interaction = remember(bar.id) { MutableInteractionSource() }
@@ -764,19 +1457,60 @@ private fun InteractiveOutageBarChart(
                                 .fillMaxSize()
                                 .padding(top = 10.dp, bottom = 4.dp)
                         ) {
-                            val barWidth = (size.width * 0.66f).coerceIn(10.dp.toPx(), 32.dp.toPx())
-                            val left = (size.width - barWidth) / 2f
-                            val barHeight = (size.height * animatedHeightFraction)
-                                .coerceAtLeast(6.dp.toPx())
-                            val top = (size.height - barHeight).coerceAtLeast(0f)
-                            val radius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                            val innerGapPx = if (isMonthMode) 0.8.dp.toPx() else 3.dp.toPx()
+                            val cornerPx = if (isMonthMode) 1.6.dp.toPx() else 4.dp.toPx()
+                            val radius = CornerRadius(cornerPx, cornerPx)
 
-                            drawRoundRect(
-                                color = animatedBarColor,
-                                topLeft = Offset(left, top),
-                                size = Size(barWidth, barHeight),
-                                cornerRadius = radius
-                            )
+                            val barWidth = if (isMonthMode) {
+                                ((size.width - innerGapPx) / 2f).coerceIn(1.5.dp.toPx(), 4.5.dp.toPx())
+                            } else {
+                                ((size.width * 0.80f - innerGapPx) / 2f).coerceIn(6.dp.toPx(), 13.dp.toPx())
+                            }
+                            val pairWidth = barWidth * 2f + innerGapPx
+                            val startX = ((size.width - pairWidth) / 2f).coerceAtLeast(0f)
+                            val rightX = startX + barWidth + innerGapPx
+
+                            if (!bar.hasData) {
+                                val emptyH = 3.5.dp.toPx()
+                                drawRoundRect(
+                                    color = EmptyBarTrack,
+                                    topLeft = Offset(startX, size.height - emptyH),
+                                    size = Size(barWidth, emptyH),
+                                    cornerRadius = radius
+                                )
+                                drawRoundRect(
+                                    color = EmptyBarTrack,
+                                    topLeft = Offset(rightX, size.height - emptyH),
+                                    size = Size(barWidth, emptyH),
+                                    cornerRadius = radius
+                                )
+                            } else {
+                                // Left bar: Power ON (Green)
+                                val onH = if (animOnFrac > 0.005f) {
+                                    (size.height * animOnFrac).coerceAtLeast(4.dp.toPx())
+                                } else {
+                                    2.dp.toPx()
+                                }
+                                drawRoundRect(
+                                    color = if (bar.powerOnMinutes > 0) greenColor else EmptyBarTrack,
+                                    topLeft = Offset(startX, (size.height - onH).coerceAtLeast(0f)),
+                                    size = Size(barWidth, onH),
+                                    cornerRadius = radius
+                                )
+
+                                // Right bar: Power OFF (Red)
+                                val offH = if (animOffFrac > 0.005f) {
+                                    (size.height * animOffFrac).coerceAtLeast(4.dp.toPx())
+                                } else {
+                                    2.dp.toPx()
+                                }
+                                drawRoundRect(
+                                    color = redColor,
+                                    topLeft = Offset(rightX, (size.height - offH).coerceAtLeast(0f)),
+                                    size = Size(barWidth, offH),
+                                    cornerRadius = radius
+                                )
+                            }
                         }
                     }
                 }
@@ -785,37 +1519,69 @@ private fun InteractiveOutageBarChart(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            bars.forEachIndexed { index, bar ->
-                val isSelected = selectedIndex == index
-                val labelColor by animateColorAsState(
-                    targetValue = if (isSelected) TextDark else TextMuted,
-                    animationSpec = tween(durationMillis = 180),
-                    label = "barLabel_${bar.id}"
-                )
-                val interaction = remember(bar.id, "label") { MutableInteractionSource() }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = null,
-                            onClick = { onSelectBar(index) }
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
+        if (!isMonthMode) {
+            // Week mode: all 7 weekday labels underneath their paired columns
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(interSlotSpacing)
+            ) {
+                bars.forEachIndexed { index, bar ->
+                    val isSelected = selectedIndex == index
+                    val labelColor by animateColorAsState(
+                        targetValue = if (isSelected) TextDark else TextMuted,
+                        animationSpec = tween(durationMillis = 180),
+                        label = "weekLbl_${bar.id}"
+                    )
+                    val interaction = remember(bar.id, "wlbl") { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                onClick = { onSelectBar(index) }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = bar.shortLabel,
+                            fontSize = 10.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            color = labelColor,
+                            maxLines = 1,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        } else {
+            // Month mode: clean non-overlapping milestone day ticks (1, 5, 10, 15, 20, 25, end)
+            val totalDays = bars.size.coerceAtLeast(1)
+            val milestones = remember(totalDays) {
+                listOf(1, 5, 10, 15, 20, 25, totalDays).distinct().filter { it <= totalDays }
+            }
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val widthPx = with(density) { maxWidth.toPx() }
+                val labelSlotW = 20.dp
+                val labelHalfPx = with(density) { (labelSlotW / 2).toPx() }
+                milestones.forEach { dayNum ->
+                    val idx = (dayNum - 1).coerceIn(0, totalDays - 1)
+                    val isSelected = selectedIndex == idx
+                    val centerFraction = (idx + 0.5f) / totalDays.toFloat()
+                    val xPx = (widthPx * centerFraction - labelHalfPx)
+                        .coerceIn(0f, (widthPx - labelHalfPx * 2f).coerceAtLeast(0f))
                     Text(
-                        text = bar.shortLabel,
-                        fontSize = 10.sp,
+                        text = dayNum.toString(),
+                        fontSize = 9.5.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        color = labelColor,
+                        color = if (isSelected) TextDark else TextMuted,
+                        textAlign = TextAlign.Center,
                         maxLines = 1,
-                        textAlign = TextAlign.Center
+                        modifier = Modifier
+                            .width(labelSlotW)
+                            .offset { IntOffset(xPx.roundToInt(), 0) }
                     )
                 }
             }
@@ -823,159 +1589,26 @@ private fun InteractiveOutageBarChart(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DayDetailsBottomCard(
-    report: ScheduleStatisticsReport,
-    highlightedBar: StatsBarItem?,
-    isEnglish: Boolean
+private fun CompactLegendDot(
+    color: Color,
+    label: String
 ) {
-    val activeIntervals = if (highlightedBar != null && highlightedBar.hasData) {
-        highlightedBar.intervals
-    } else {
-        report.dayIntervals
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(TileShape)
-            .background(ScreenBg.copy(alpha = 0.65f), TileShape)
-            .border(1.dp, CardBorder, TileShape)
-            .animateContentSize(animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing))
-            .padding(12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = highlightedBar?.fullDateLabel ?: report.periodLabel,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextDark
-                )
-                val badgeText = if (highlightedBar == null) {
-                    when (report.relativeDayTag) {
-                        RelativeDayTag.TODAY -> locString(R.string.today_prefix)
-                        RelativeDayTag.YESTERDAY -> locString(R.string.stats_yesterday_tag)
-                        RelativeDayTag.NONE -> null
-                    }
-                } else null
-                if (badgeText != null) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(AccentAmber.copy(alpha = 0.24f), CircleShape)
-                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = badgeText,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = TextDark
-                        )
-                    }
-                }
-            }
-
-            if (report.hasData) {
-                val count = highlightedBar?.outageCount ?: report.windowStats.outageCount
-                Text(
-                    text = locString(R.string.stats_outages_count, count),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (count == 0) CheckGreen else OutageCoral
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        if (!report.hasData) {
-            Text(
-                text = locString(R.string.stats_bar_no_data),
-                fontSize = 12.sp,
-                color = TextMuted
-            )
-        } else {
-            val shownOutage = highlightedBar?.outageMinutes ?: report.totalOutageMinutes
-            val shownPowerOn = highlightedBar?.powerOnMinutes ?: report.totalPowerOnMinutes
-            val shownStats = highlightedBar?.windowStats ?: report.windowStats
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "${locString(R.string.stats_without_power)}: ${ScheduleStatisticsCalculator.formatDuration(shownOutage, isEnglish)}",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (shownOutage > 0) OutageCoral else CheckGreen
-                )
-                Text(
-                    text = "${locString(R.string.stats_with_power)}: ${ScheduleStatisticsCalculator.formatDuration(shownPowerOn, isEnglish)}",
-                    fontSize = 12.sp,
-                    color = TextDark
-                )
-            }
-
-            if (shownStats.hasOutages) {
-                Spacer(modifier = Modifier.height(4.dp))
-                val minStr = ScheduleStatisticsCalculator.formatDuration(shownStats.minMinutes ?: 0, isEnglish)
-                val avgStr = ScheduleStatisticsCalculator.formatDuration(shownStats.avgMinutes ?: 0, isEnglish)
-                val maxStr = ScheduleStatisticsCalculator.formatDuration(shownStats.maxMinutes ?: 0, isEnglish)
-                Text(
-                    text = "${locString(R.string.stats_window_min)} $minStr · ${locString(R.string.stats_window_avg)} $avgStr · ${locString(R.string.stats_window_max)} $maxStr",
-                    fontSize = 11.sp,
-                    color = TextMuted
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (activeIntervals.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .clip(ChipShape)
-                        .background(CheckGreen.copy(alpha = 0.14f), ChipShape)
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                ) {
-                    Text(
-                        text = locString(R.string.all_day_on),
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = CheckGreen
-                    )
-                }
-            } else {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    for (entry in activeIntervals) {
-                        Box(
-                            modifier = Modifier
-                                .clip(ChipShape)
-                                .background(CardBg, ChipShape)
-                                .border(1.dp, InputBorder, ChipShape)
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = entry.formatRange(),
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = TextDark
-                            )
-                        }
-                    }
-                }
-            }
-        }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(color, CircleShape)
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(
+            text = label,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = TextMuted,
+            maxLines = 1
+        )
     }
 }
 
@@ -1111,7 +1744,7 @@ private fun PeriodSummaryBottomCard(
                 }
             }
 
-            // Tapped-bar drill-down preview inside Week / Month summary card
+            // Tapped-day drill-down preview inside Week / Month summary card
             AnimatedVisibility(
                 visible = tappedBar != null,
                 enter = expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(200)),
@@ -1134,20 +1767,35 @@ private fun PeriodSummaryBottomCard(
                                 fontWeight = FontWeight.Bold,
                                 color = TextDark
                             )
-                            Text(
-                                text = if (tappedBar.hasData) {
-                                    ScheduleStatisticsCalculator.formatDuration(tappedBar.outageMinutes, isEnglish)
-                                } else {
-                                    "—"
-                                },
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (tappedBar.outageMinutes > 0) OutageCoral else CheckGreen,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable(onClick = onClearTappedBar)
-                                    .padding(horizontal = 4.dp, vertical = 1.dp)
-                            )
+                            if (tappedBar.hasData) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onClearTappedBar)
+                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = ScheduleStatisticsCalculator.formatDuration(tappedBar.powerOnMinutes, isEnglish),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = CheckGreen
+                                    )
+                                    Text(
+                                        text = ScheduleStatisticsCalculator.formatDuration(tappedBar.outageMinutes, isEnglish),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (tappedBar.outageMinutes > 0) OutageCoral else TextMuted
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "—",
+                                    fontSize = 11.5.sp,
+                                    color = TextMuted
+                                )
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(6.dp))

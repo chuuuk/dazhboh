@@ -38,7 +38,8 @@ data class DailyScheduleSnapshot(
     val totalDayMinutes: Int = 1440,
     val outageWindows: List<OutageWindow> = emptyList(),
     val isEmergency: Boolean = false,
-    val updatedAtEpochMs: Long = 0L
+    val updatedAtEpochMs: Long = 0L,
+    val scheduleChangeCount: Int = 0
 ) {
     val date: LocalDate
         get() = LocalDate.parse(dateIso)

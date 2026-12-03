@@ -53,6 +53,9 @@
     <string name="stats_empty_no_history">Refresh the schedule to populate local statistics automatically.</string>
     <string name="stats_yesterday_tag">Yesterday</string>
     <string name="stats_tracked_days_short">%1$d days</string>
+    <string name="stats_day_chart_title">Day timeline</string>
+    <string name="stats_schedule_changes_logged">Schedule changes: %1$d</string>
+    <string name="stats_schedule_changes_none">No schedule changes logged</string>
     <string name="label_language">Language</string>
     <string name="lang_system">System</string>
     <string name="lang_uk">Українська</string>

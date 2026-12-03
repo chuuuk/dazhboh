@@ -46,10 +46,45 @@ data class PatternSummary(
 }
 
 /**
+ * A single continuous segment of a calendar day (`Power ON` or `Power OFF`),
+ * used to render widget-style interactive Day segments and popover callouts.
+ */
+data class DaySegmentItem(
+    val id: String,
+    val date: LocalDate,
+    val startMinute: Int,
+    val endMinute: Int,
+    val isPowerOn: Boolean
+) {
+    val durationMinutes: Int
+        get() = (endMinute - startMinute).coerceAtLeast(0)
+
+    fun formatRange(): String = OutageWindow(startMinute, endMinute).formatRange()
+
+    fun formatCompactLabel(): String {
+        val sH = (startMinute / 60).coerceIn(0, 24)
+        val sM = startMinute % 60
+        val eH = (endMinute / 60).coerceIn(0, 24)
+        val eM = if (eH >= 24) 0 else endMinute % 60
+        return if (sM == 0 && eM == 0) {
+            "%02d–%02d".format(sH, eH)
+        } else {
+            "%02d:%02d".format(sH, sM)
+        }
+    }
+
+    fun formatStartHourLabel(): String {
+        val sH = (startMinute / 60).coerceIn(0, 24)
+        val sM = startMinute % 60
+        return if (sM == 0) "%02d".format(sH) else "%02d:%02d".format(sH, sM)
+    }
+}
+
+/**
  * A single clickable bar in the statistics chart:
- * - DAY mode: a 4-hour block of the selected day (`00–04` .. `20–24`)
- * - WEEK mode: a calendar day (`Mon`..`Sun`) of the selected week
- * - MONTH mode: a 5-day calendar bucket (`1–5` .. `26–31`) of the selected month
+ * - DAY mode: a contiguous Power ON / Power OFF segment of the selected day
+ * - WEEK mode: a calendar day (`Mon`..`Sun`) with paired power-on & power-off values
+ * - MONTH mode: a calendar day (`1`..`31`) with slim paired power-on & power-off values
  */
 data class StatsBarItem(
     val id: String,
@@ -93,17 +128,23 @@ data class ScheduleStatisticsReport(
     val powerOffPercent: Float,
     val trackedDaysCount: Int,
     val totalSavedDaysCount: Int,
+    val scheduleChangesCount: Int = 0,
     val windowStats: WindowDurationStats,
     val dayIntervals: List<BarIntervalEntry> = emptyList(),
+    val daySegments: List<DaySegmentItem> = emptyList(),
     val weekdayPattern: PatternSummary,
     val monthDayPattern: PatternSummary,
     val bars: List<StatsBarItem>,
     val maxBarOutageMinutes: Int,
+    val maxBarScaleMinutes: Int = 1440,
     val averageBarOutageMinutes: Float,
     val defaultSelectedBarIndex: Int
 ) {
     val hasData: Boolean
         get() = trackedDaysCount > 0
+
+    val hasScheduleChanges: Boolean
+        get() = scheduleChangesCount > 0
 }
 
 /**
@@ -284,8 +325,9 @@ object ScheduleStatisticsCalculator {
             ?.map { BarIntervalEntry(date = targetDate, window = it) }
             .orEmpty()
 
-        // 6 four-hour time-of-day bars (00–04 .. 20–24) for the active day
-        val bars = buildDayTimeBlockBars(targetDate, snap, today)
+        // Contiguous Power ON / Power OFF segments spanning the full day (00:00..24:00)
+        val daySegments = buildDaySegments(targetDate, snap)
+        val bars = buildDaySegmentBars(targetDate, daySegments, today)
         val barsWithData = bars.filter { it.hasData }
         val avgBarOutage = if (barsWithData.isNotEmpty()) {
             barsWithData.sumOf { it.outageMinutes }.toFloat() / barsWithData.size.toFloat()
@@ -293,6 +335,7 @@ object ScheduleStatisticsCalculator {
             0f
         }
         val maxBarOutage = maxOf(bars.maxOfOrNull { it.outageMinutes } ?: 0, 240)
+        val maxSegmentScale = maxOf(daySegments.maxOfOrNull { it.durationMinutes } ?: 0, 240)
 
         val relTag = when (targetDate) {
             today -> RelativeDayTag.TODAY
@@ -318,12 +361,15 @@ object ScheduleStatisticsCalculator {
             powerOffPercent = powerOffPct,
             trackedDaysCount = scoped.size,
             totalSavedDaysCount = byDate.size,
+            scheduleChangesCount = snap?.scheduleChangeCount ?: 0,
             windowStats = windowStats,
             dayIntervals = dayIntervals,
+            daySegments = daySegments,
             weekdayPattern = computeWeekdayPattern(scoped),
             monthDayPattern = computeMonthDayPattern(scoped),
             bars = bars,
             maxBarOutageMinutes = maxBarOutage,
+            maxBarScaleMinutes = maxSegmentScale,
             averageBarOutageMinutes = avgBarOutage,
             defaultSelectedBarIndex = defaultSelected
         )
@@ -364,6 +410,10 @@ object ScheduleStatisticsCalculator {
             0f
         }
         val maxBarOutage = maxOf(bars.maxOfOrNull { it.outageMinutes } ?: 0, 240)
+        val maxPairedScale = maxOf(
+            bars.maxOfOrNull { maxOf(it.powerOnMinutes, it.outageMinutes) } ?: 0,
+            1440
+        )
         val defaultSelected = bars.indexOfLast { it.isToday && it.hasData }.takeIf { it >= 0 }
             ?: bars.indexOfLast { it.hasData }.takeIf { it >= 0 }
             ?: 0
@@ -385,11 +435,13 @@ object ScheduleStatisticsCalculator {
             powerOffPercent = powerOffPct,
             trackedDaysCount = scoped.size,
             totalSavedDaysCount = byDate.size,
+            scheduleChangesCount = scoped.sumOf { it.scheduleChangeCount },
             windowStats = windowStats,
             weekdayPattern = computeWeekdayPattern(scoped),
             monthDayPattern = computeMonthDayPattern(scoped),
             bars = bars,
             maxBarOutageMinutes = maxBarOutage,
+            maxBarScaleMinutes = maxPairedScale,
             averageBarOutageMinutes = avgBarOutage,
             defaultSelectedBarIndex = defaultSelected
         )
@@ -417,28 +469,15 @@ object ScheduleStatisticsCalculator {
         val powerOnPct = if (totalTracked > 0) (100f - powerOffPct).coerceIn(0f, 100f) else 0f
         val windowStats = computeWindowDurationStats(scoped)
 
-        // 6 calendar buckets covering the full month: 1–5, 6–10, 11–15, 16–20, 21–25, 26–end
-        val bucketRanges = listOf(
-            1 to 5,
-            6 to 10,
-            11 to 15,
-            16 to 20,
-            21 to 25,
-            26 to length
-        )
-        val bars = bucketRanges.mapIndexed { idx, (startDom, endDom) ->
-            val bStart = yearMonth.atDay(startDom)
-            val bEnd = yearMonth.atDay(endDom)
-            val snaps = (startDom..endDom).mapNotNull { dom ->
-                val d = yearMonth.atDay(dom)
-                if (!d.isAfter(today)) byDate[d] else null
-            }
-            buildBucketBar(
-                id = "month_${yearMonth}_b$idx",
-                startDate = bStart,
-                endDate = bEnd,
-                snapshots = snaps,
-                today = today
+        // One slim paired (power-on / power-off) bar entry per calendar day in the month (1..28/31)
+        val bars = (1..length).map { dom ->
+            val d = yearMonth.atDay(dom)
+            buildSingleDayBar(
+                date = d,
+                snapshot = if (!d.isAfter(today)) byDate[d] else null,
+                today = today,
+                isEnglish = isEnglish,
+                shortLabelOverride = dom.toString()
             )
         }
         val barsWithData = bars.filter { it.hasData }
@@ -447,7 +486,11 @@ object ScheduleStatisticsCalculator {
         } else {
             0f
         }
-        val maxBarOutage = maxOf(bars.maxOfOrNull { it.outageMinutes } ?: 0, 480)
+        val maxBarOutage = maxOf(bars.maxOfOrNull { it.outageMinutes } ?: 0, 240)
+        val maxPairedScale = maxOf(
+            bars.maxOfOrNull { maxOf(it.powerOnMinutes, it.outageMinutes) } ?: 0,
+            1440
+        )
         val defaultSelected = bars.indexOfLast { it.isToday && it.hasData }.takeIf { it >= 0 }
             ?: bars.indexOfLast { it.hasData }.takeIf { it >= 0 }
             ?: 0
@@ -467,41 +510,103 @@ object ScheduleStatisticsCalculator {
             powerOffPercent = powerOffPct,
             trackedDaysCount = scoped.size,
             totalSavedDaysCount = byDate.size,
+            scheduleChangesCount = scoped.sumOf { it.scheduleChangeCount },
             windowStats = windowStats,
             weekdayPattern = computeWeekdayPattern(scoped),
             monthDayPattern = computeMonthDayPattern(scoped),
             bars = bars,
             maxBarOutageMinutes = maxBarOutage,
+            maxBarScaleMinutes = maxPairedScale,
             averageBarOutageMinutes = avgBarOutage,
             defaultSelectedBarIndex = defaultSelected
         )
     }
 
-    private fun buildDayTimeBlockBars(
+    /**
+     * Splits a day's snapshot into contiguous alternating Power ON and Power OFF segments
+     * spanning `0..totalDayMinutes`.
+     */
+    fun buildDaySegments(
         date: LocalDate,
-        snapshot: DailyScheduleSnapshot?,
+        snapshot: DailyScheduleSnapshot?
+    ): List<DaySegmentItem> {
+        if (snapshot == null) return emptyList()
+        val dayLen = snapshot.totalDayMinutes.coerceAtLeast(1)
+        val rawWindows = snapshot.outageWindows
+            .mapNotNull { w ->
+                val s = w.startMinute.coerceIn(0, dayLen)
+                val e = w.endMinute.coerceIn(s, dayLen)
+                if (e > s) OutageWindow(s, e) else null
+            }
+            .sortedBy { it.startMinute }
+
+        // Merge overlapping or contiguous outage windows cleanly
+        val mergedOff = mutableListOf<OutageWindow>()
+        for (w in rawWindows) {
+            val prev = mergedOff.lastOrNull()
+            if (prev != null && w.startMinute <= prev.endMinute) {
+                mergedOff[mergedOff.lastIndex] = OutageWindow(prev.startMinute, maxOf(prev.endMinute, w.endMinute))
+            } else {
+                mergedOff.add(w)
+            }
+        }
+
+        val result = mutableListOf<DaySegmentItem>()
+        var cursor = 0
+        var segIdx = 0
+        for (off in mergedOff) {
+            if (off.startMinute > cursor) {
+                result.add(
+                    DaySegmentItem(
+                        id = "${date}_seg_${segIdx++}",
+                        date = date,
+                        startMinute = cursor,
+                        endMinute = off.startMinute,
+                        isPowerOn = true
+                    )
+                )
+            }
+            result.add(
+                DaySegmentItem(
+                    id = "${date}_seg_${segIdx++}",
+                    date = date,
+                    startMinute = off.startMinute,
+                    endMinute = off.endMinute,
+                    isPowerOn = false
+                )
+            )
+            cursor = off.endMinute
+        }
+        if (cursor < dayLen) {
+            result.add(
+                DaySegmentItem(
+                    id = "${date}_seg_${segIdx++}",
+                    date = date,
+                    startMinute = cursor,
+                    endMinute = dayLen,
+                    isPowerOn = true
+                )
+            )
+        }
+        return result
+    }
+
+    private fun buildDaySegmentBars(
+        date: LocalDate,
+        segments: List<DaySegmentItem>,
         today: LocalDate
     ): List<StatsBarItem> {
-        val validWindows = snapshot?.outageWindows
-            ?.filter { it.durationMinutes > 0 }
-            ?.sortedBy { it.startMinute }
-            .orEmpty()
-
-        return (0 until 6).map { blockIdx ->
-            val blockStartMin = blockIdx * 240
-            val blockEndMin = (blockIdx + 1) * 240
-            val startH = blockIdx * 4
-            val endH = (blockIdx + 1) * 4
-            val shortLabel = "%02d–%02d".format(startH, endH)
-            val fullLabel = "${date.format(DAY_MONTH_FMT)} · %02d:00–%02d:00".format(startH, endH)
-
-            if (snapshot == null) {
+        if (segments.isEmpty()) {
+            // Balanced 6-slot placeholder when this day has no saved history yet
+            return (0 until 6).map { blockIdx ->
+                val startH = blockIdx * 4
+                val endH = (blockIdx + 1) * 4
                 StatsBarItem(
-                    id = "${date}_block_$blockIdx",
+                    id = "${date}_empty_$blockIdx",
                     startDate = date,
                     endDate = date,
-                    shortLabel = shortLabel,
-                    fullDateLabel = fullLabel,
+                    shortLabel = "%02d–%02d".format(startH, endH),
+                    fullDateLabel = "${date.format(DAY_MONTH_FMT)} · %02d:00–%02d:00".format(startH, endH),
                     outageMinutes = 0,
                     powerOnMinutes = 0,
                     totalMinutes = 0,
@@ -512,44 +617,38 @@ object ScheduleStatisticsCalculator {
                     hasData = false,
                     isToday = date == today
                 )
+            }
+        }
+
+        return segments.map { seg ->
+            val dur = seg.durationMinutes
+            val outageMin = if (seg.isPowerOn) 0 else dur
+            val powerOnMin = if (seg.isPowerOn) dur else 0
+            val offIntervals = if (seg.isPowerOn) {
+                emptyList()
             } else {
-                val overlapping = validWindows.mapNotNull { w ->
-                    val s = maxOf(w.startMinute, blockStartMin)
-                    val e = minOf(w.endMinute, blockEndMin)
-                    if (e > s) w to (e - s) else null
-                }
-                val blockOutageMin = overlapping.sumOf { it.second }.coerceIn(0, 240)
-                val blockOnMin = (240 - blockOutageMin).coerceAtLeast(0)
-                val fullMatchingWindows = overlapping.map { it.first }
-                val blockDurations = fullMatchingWindows.map { it.durationMinutes }
-                val blockWindowStats = if (blockDurations.isEmpty()) {
+                listOf(BarIntervalEntry(date = date, window = OutageWindow(seg.startMinute, seg.endMinute)))
+            }
+            StatsBarItem(
+                id = seg.id,
+                startDate = date,
+                endDate = date,
+                shortLabel = seg.formatCompactLabel(),
+                fullDateLabel = seg.formatRange(),
+                outageMinutes = outageMin,
+                powerOnMinutes = powerOnMin,
+                totalMinutes = dur,
+                outageCount = if (seg.isPowerOn) 0 else 1,
+                windowStats = if (seg.isPowerOn) {
                     WindowDurationStats()
                 } else {
-                    WindowDurationStats(
-                        outageCount = blockDurations.size,
-                        minMinutes = blockDurations.min(),
-                        avgMinutes = (blockDurations.sum().toDouble() / blockDurations.size).roundToInt(),
-                        maxMinutes = blockDurations.max()
-                    )
-                }
-
-                StatsBarItem(
-                    id = "${date}_block_$blockIdx",
-                    startDate = date,
-                    endDate = date,
-                    shortLabel = shortLabel,
-                    fullDateLabel = fullLabel,
-                    outageMinutes = blockOutageMin,
-                    powerOnMinutes = blockOnMin,
-                    totalMinutes = 240,
-                    outageCount = fullMatchingWindows.size,
-                    windowStats = blockWindowStats,
-                    intervals = fullMatchingWindows.map { BarIntervalEntry(date = date, window = it) },
-                    trackedDaysInBar = 1,
-                    hasData = true,
-                    isToday = date == today
-                )
-            }
+                    WindowDurationStats(outageCount = 1, minMinutes = dur, avgMinutes = dur, maxMinutes = dur)
+                },
+                intervals = offIntervals,
+                trackedDaysInBar = 1,
+                hasData = true,
+                isToday = date == today
+            )
         }
     }
 
@@ -677,9 +776,10 @@ object ScheduleStatisticsCalculator {
         date: LocalDate,
         snapshot: DailyScheduleSnapshot?,
         today: LocalDate,
-        isEnglish: Boolean
+        isEnglish: Boolean,
+        shortLabelOverride: String? = null
     ): StatsBarItem {
-        val shortLabel = shortWeekdayLabel(date.dayOfWeek, isEnglish)
+        val shortLabel = shortLabelOverride ?: shortWeekdayLabel(date.dayOfWeek, isEnglish)
         val fullDate = date.format(FULL_DATE_FMT)
         if (snapshot == null) {
             return StatsBarItem(
@@ -719,66 +819,6 @@ object ScheduleStatisticsCalculator {
             trackedDaysInBar = 1,
             hasData = true,
             isToday = date == today
-        )
-    }
-
-    private fun buildBucketBar(
-        id: String,
-        startDate: LocalDate,
-        endDate: LocalDate,
-        snapshots: List<DailyScheduleSnapshot>,
-        today: LocalDate
-    ): StatsBarItem {
-        val shortLabel = "${startDate.dayOfMonth}–${endDate.dayOfMonth}"
-        val fullDate = "${startDate.format(DAY_MONTH_FMT)}–${endDate.format(DAY_MONTH_FMT)}"
-        val containsToday = !today.isBefore(startDate) && !today.isAfter(endDate)
-
-        if (snapshots.isEmpty()) {
-            return StatsBarItem(
-                id = id,
-                startDate = startDate,
-                endDate = endDate,
-                shortLabel = shortLabel,
-                fullDateLabel = fullDate,
-                outageMinutes = 0,
-                powerOnMinutes = 0,
-                totalMinutes = 0,
-                outageCount = 0,
-                windowStats = WindowDurationStats(),
-                intervals = emptyList(),
-                trackedDaysInBar = 0,
-                hasData = false,
-                isToday = containsToday
-            )
-        }
-
-        val sorted = snapshots.sortedBy { it.dateIso }
-        val totalMin = sorted.sumOf { it.totalDayMinutes }
-        val outageMin = sorted.sumOf { it.totalOutageMinutes }
-        val onMin = (totalMin - outageMin).coerceAtLeast(0)
-        val stats = computeWindowDurationStats(sorted)
-        val intervals = sorted.flatMap { snap ->
-            snap.outageWindows
-                .filter { it.durationMinutes > 0 }
-                .sortedBy { it.startMinute }
-                .map { BarIntervalEntry(date = snap.date, window = it) }
-        }
-
-        return StatsBarItem(
-            id = id,
-            startDate = startDate,
-            endDate = endDate,
-            shortLabel = shortLabel,
-            fullDateLabel = fullDate,
-            outageMinutes = outageMin,
-            powerOnMinutes = onMin,
-            totalMinutes = totalMin,
-            outageCount = stats.outageCount,
-            windowStats = stats,
-            intervals = intervals,
-            trackedDaysInBar = sorted.size,
-            hasData = true,
-            isToday = containsToday
         )
     }
 

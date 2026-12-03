@@ -114,6 +114,15 @@ private data class ChangelogRelease(
 
 private val changelogReleasesUk = listOf(
     ChangelogRelease(
+        version = "v1.2.2",
+        tag = null,
+        bullets = listOf(
+            "У режимі «День» спойлера «Статистика» додано фірмову спливаючу підказку при натисканні на сегмент (як на 24-годинній шкалі головного віджета: статус «Зі світлом» / «Без світла», часовий інтервал та точна тривалість).",
+            "Нижня картка «Дня» стала статичним оглядом доби: кількість відключень, загальний час без світла й зі світлом, найкоротше/середнє/найдовше відключення та індикатор зафіксованих змін графіка за цей день.",
+            "У режимах «Тиждень» та «Місяць» кожен день відображається парою пропорційних стовпців поруч — зелений (зі світлом) і червоний (без світла), причому в «Місяці» стовпці й відступи автоматично стають тоншими та компактнішими для чистого перегляду всього місяця."
+        )
+    ),
+    ChangelogRelease(
         version = "v1.2.1",
         tag = null,
         bullets = listOf(
@@ -314,6 +323,15 @@ private val changelogReleasesUk = listOf(
 )
 
 private val changelogReleasesEn = listOf(
+    ChangelogRelease(
+        version = "v1.2.2",
+        tag = null,
+        bullets = listOf(
+            "Added a main-widget-style floating callout popover when tapping segments in Statistics Day mode, showing power status (Power on / Power off), exact time range, and formatted duration.",
+            "Made the Day bottom summary card static for the selected day, displaying total outages count, time without/with power, shortest/average/longest outage duration, and logged schedule changes for that day.",
+            "Upgraded Week and Month charts to display paired side-by-side green (power on) and red (power off) bars per day, automatically switching to slim compact bars and milestone day ticks across the full Month view."
+        )
+    ),
     ChangelogRelease(
         version = "v1.2.1",
         tag = null,
