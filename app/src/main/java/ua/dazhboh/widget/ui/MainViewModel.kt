@@ -55,8 +55,14 @@ import ua.dazhboh.widget.data.parser.ScheduleParser
 import ua.dazhboh.widget.data.prefs.AppSettings
 import ua.dazhboh.widget.data.prefs.SaveSettingsResult
 import ua.dazhboh.widget.data.prefs.UserPreferencesRepository
+import ua.dazhboh.widget.data.stats.DailyScheduleSnapshot
+import ua.dazhboh.widget.data.stats.ScheduleHistoryStore
+import ua.dazhboh.widget.data.stats.ScheduleStatisticsCalculator
+import ua.dazhboh.widget.data.stats.ScheduleStatisticsReport
+import ua.dazhboh.widget.data.stats.StatsPeriod
 import ua.dazhboh.widget.work.ScheduleFetchWorker
 import java.time.Instant
+import java.time.LocalDate
 
 object ManualRegionDefaults {
     private val DNEM_EXTENDED_QUEUES: List<String> = (7..18).map { "$it.1" }
@@ -225,7 +231,13 @@ data class MainUiState(
     val errorMessage: String? = null,
     val formattedUpdatedAt: String = "",
     val appUpdate: AppUpdateUiState = AppUpdateUiState.Idle,
-    val showUpdateDialog: Boolean = false
+    val showUpdateDialog: Boolean = false,
+    val statsPeriod: StatsPeriod = StatsPeriod.WEEK,
+    val statisticsReport: ScheduleStatisticsReport = ScheduleStatisticsCalculator.calculate(
+        allSnapshots = emptyList(),
+        period = StatsPeriod.WEEK,
+        today = LocalDate.now(TimeUtils.KYIV_ZONE)
+    )
 ) {
     val displayedWidgetUiState: WidgetUiState
         get() = if (isPreviewMode && previewWidgetUiState != null) previewWidgetUiState else widgetUiState
@@ -297,9 +309,61 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         loadRegions()
         observeSettings()
+        observeScheduleHistory()
         observeManualRefreshWork()
         startClockTicker()
         checkForAppUpdate(silent = true)
+    }
+
+    private fun observeScheduleHistory() {
+        viewModelScope.launch {
+            ScheduleHistoryStore.observeAllSnapshots().collect {
+                recomputeStatistics()
+            }
+        }
+    }
+
+    private fun recomputeStatistics(
+        settingsOverride: AppSettings? = null,
+        languageOverride: String? = null,
+        periodOverride: StatsPeriod? = null
+    ) {
+        val current = _uiState.value
+        val settings = settingsOverride ?: current.settings
+        val language = languageOverride ?: current.draft.language
+        val period = periodOverride ?: current.statsPeriod
+        val isEn = LocaleHelper.isEnglish(getApplication(), language)
+        val today = LocalDate.now(TimeUtils.KYIV_ZONE)
+        val snapshots = if (settings.isConfigured) {
+            ScheduleHistoryStore.getSnapshotsForSettings(settings)
+        } else {
+            emptyList()
+        }
+        val report = ScheduleStatisticsCalculator.calculate(
+            allSnapshots = snapshots,
+            period = period,
+            today = today,
+            isEnglish = isEn
+        )
+        _uiState.update { state ->
+            if (state.statisticsReport == report && state.statsPeriod == period) {
+                state
+            } else {
+                state.copy(statsPeriod = period, statisticsReport = report)
+            }
+        }
+    }
+
+    fun onStatsPeriodChange(period: StatsPeriod) {
+        if (_uiState.value.statsPeriod == period) return
+        recomputeStatistics(periodOverride = period)
+    }
+
+    fun clearStatisticsHistory() {
+        val s = _uiState.value.settings
+        if (!s.isConfigured) return
+        ScheduleHistoryStore.clearForAddress(s.regionId, s.effectiveFeedQueue)
+        recomputeStatistics()
     }
 
     private fun observeManualRefreshWork() {
@@ -347,6 +411,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 val now = Instant.now()
+                if (settings.isConfigured && settings.cachedScheduleJson.isNotBlank()) {
+                    withContext(Dispatchers.IO) {
+                        ScheduleHistoryStore.seedFromCachedSettings(settings, now)
+                    }
+                }
                 val updatedStr = if (settings.lastFetchTimestamp > 0L) {
                     TimeUtils.formatKyivDate(Instant.ofEpochMilli(settings.lastFetchTimestamp))
                 } else {
@@ -407,6 +476,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         errorMessage = settings.lastError.takeIf { err -> err.isNotBlank() }
                     )
                 }
+                recomputeStatistics(settingsOverride = settings)
             }
         }
     }
@@ -1190,6 +1260,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 previewWidgetUiState = updatedPreview
             )
         }
+        recomputeStatistics(languageOverride = language)
     }
 
     /**
@@ -1515,6 +1586,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         timestamp = now.toEpochMilli(),
                         emergency = bundle.isEmergency,
                         hadSchedule = bundle.today != null
+                    )
+                    ScheduleHistoryStore.recordBundle(
+                        regionId = settings.regionId,
+                        effectiveFeedQueue = feedQueue,
+                        bundle = bundle,
+                        now = now
                     )
                 } else {
                     DiagnosticLogStore.warn(

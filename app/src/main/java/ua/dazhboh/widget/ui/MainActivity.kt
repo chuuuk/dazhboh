@@ -92,6 +92,7 @@ import ua.dazhboh.widget.ui.components.FooterModalOverlay
 import ua.dazhboh.widget.ui.components.LanguageAndThemeCard
 import ua.dazhboh.widget.ui.components.LocationCard
 import ua.dazhboh.widget.ui.components.NotificationsCard
+import ua.dazhboh.widget.ui.components.StatisticsCard
 import ua.dazhboh.widget.ui.components.UpdateAvailableBanner
 import ua.dazhboh.widget.ui.debug.DebugSimulationScreen
 import ua.dazhboh.widget.ui.theme.AccentAmber
@@ -231,6 +232,7 @@ private fun MainScreen(
     var showDebugScreen by remember { mutableStateOf(false) }
     var activeFooterModal by remember { mutableStateOf<FooterModal?>(null) }
     var locationExpanded by remember { mutableStateOf(true) }
+    var statisticsExpanded by remember { mutableStateOf(false) }
     var notificationsExpanded by remember { mutableStateOf(false) }
     var dataSourceExpanded by remember { mutableStateOf(false) }
     var languageExpanded by remember { mutableStateOf(false) }
@@ -375,6 +377,20 @@ private fun MainScreen(
                 isComplete = uiState.isLocationSavedAndClean,
                 expanded = locationExpanded,
                 onToggleExpanded = { locationExpanded = !locationExpanded }
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Collapsible local Statistics spoiler (Day / Week / Month, interactive bar chart & drill-down)
+            StatisticsCard(
+                report = uiState.statisticsReport,
+                selectedPeriod = uiState.statsPeriod,
+                onSelectPeriod = viewModel::onStatsPeriodChange,
+                onClearHistory = viewModel::clearStatisticsHistory,
+                isEnglish = isEnglish,
+                isConfigured = uiState.settings.isConfigured,
+                expanded = statisticsExpanded,
+                onToggleExpanded = { statisticsExpanded = !statisticsExpanded }
             )
 
             Spacer(modifier = Modifier.height(14.dp))

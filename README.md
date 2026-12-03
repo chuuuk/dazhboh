@@ -4,7 +4,7 @@
 
 **Android-додаток і віджет домашнього екрана для відстеження графіків відключень світла в Україні**
 
-[![Версія](https://img.shields.io/badge/%D0%92%D0%B5%D1%80%D1%81%D1%96%D1%8F-v1.1.9-F5A623?style=for-the-badge)](https://github.com/chuuuk/dazhboh/releases/latest)
+[![Версія](https://img.shields.io/badge/%D0%92%D0%B5%D1%80%D1%81%D1%96%D1%8F-v1.2.0-F5A623?style=for-the-badge)](https://github.com/chuuuk/dazhboh/releases/latest)
 [![GitHub Release](https://img.shields.io/github/v/release/chuuuk/dazhboh?style=for-the-badge&label=GitHub%20Releases&color=1E1B3A)](https://github.com/chuuuk/dazhboh/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](#встановлення-apk)
 [![Ліцензія](https://img.shields.io/badge/%D0%9B%D1%96%D1%86%D0%B5%D0%BD%D0%B7%D1%96%D1%8F-MIT-blue?style=for-the-badge)](LICENSE)
@@ -26,10 +26,11 @@
 ---
 
 <!-- RELEASE_NOTES_START -->
-### 🚀 Останній реліз: [v1.1.9](https://github.com/chuuuk/dazhboh/releases/tag/v1.1.9) (build 20)
+### 🚀 Останній реліз: [v1.2.0](https://github.com/chuuuk/dazhboh/releases/tag/v1.2.0) (build 21)
 
-- Оновлено кнопку перевірки оновлень у футері: прозорий фон у тон екрана, мінімалістична зелена векторна галочка (як у заголовках спойлерів) та чистий підпис «Остання версія додатку» без емодзі.
-- Оптимізовано плавність інтерфейсу та рендерингу: ізольовано анімацію кнопки «Оновити» у графічному шарі, прибрано конфлікт анімацій у спойлерах налаштувань, перенесено зсув маркерів шкали на фазу розміщення та усунено зайві повторні оновлення стану.
+- Додано інтерактивний спойлер «Статистика» на основі локальної збереженої історії графіків (без жодної аналітики чи передачі даних).
+- Реалізовано плавний перемикач періодів (День / Тиждень / Місяць), шкалу співвідношення часу зі світлом та без нього, мінімальну/середню/максимальну тривалість вікна відключень та аналіз за днями тижня й числами місяця.
+- Додано інтерактивну стовпчикову діаграму з плавним морфінгом висоти стовпців і пунктирної лінії середнього: натискання на будь-який стовпець відкриває точні інтервали відключень (HH:mm–HH:mm) і підсумки за цей період.
 <!-- RELEASE_NOTES_END -->
 
 ---
@@ -126,7 +127,7 @@ keyPassword=YOUR_KEY_PASSWORD
 
 Встановлення зібраного APK через ADB:
 ```bash
-adb install -r apk/dazhboh-1.1.9.apk
+adb install -r apk/dazhboh-1.2.0.apk
 ```
 
 ### Автоматична публікація релізу на GitHub

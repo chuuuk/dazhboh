@@ -13,6 +13,7 @@ import ua.dazhboh.widget.alarms.AlarmScheduler
 import ua.dazhboh.widget.data.diagnostics.DiagnosticLogStore
 import ua.dazhboh.widget.data.model.DataSourceMode
 import ua.dazhboh.widget.data.prefs.UserPreferencesRepository
+import ua.dazhboh.widget.data.stats.ScheduleHistoryStore
 import ua.dazhboh.widget.notifications.NotificationHelper
 import ua.dazhboh.widget.receivers.ScreenUnlockReceiver
 import ua.dazhboh.widget.ui.ScheduleSyncBridge
@@ -28,6 +29,7 @@ class DazhbohApp : Application() {
         super.onCreate()
         lastNightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         DiagnosticLogStore.init(this)
+        ScheduleHistoryStore.init(this)
         DiagnosticLogStore.info("APP", "Dazhboh v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) started")
         NotificationHelper.createChannels(this)
 
@@ -88,6 +90,7 @@ class DazhbohApp : Application() {
             NotificationHelper.createChannels(this@DazhbohApp, settings.language)
 
             if (settings.isConfigured) {
+                ScheduleHistoryStore.seedFromCachedSettings(settings)
                 if (settings.resolvedDataSourceMode == DataSourceMode.CACHE) {
                     WorkScheduler.cancelPeriodic(this@DazhbohApp)
                 } else {

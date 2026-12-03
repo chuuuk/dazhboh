@@ -19,6 +19,7 @@ import ua.dazhboh.widget.data.model.ScheduleSource
 import ua.dazhboh.widget.data.network.ScheduleRepository
 import ua.dazhboh.widget.data.network.SettingsSnapshotScheduleCache
 import ua.dazhboh.widget.data.prefs.UserPreferencesRepository
+import ua.dazhboh.widget.data.stats.ScheduleHistoryStore
 import ua.dazhboh.widget.notifications.NotificationHelper
 import ua.dazhboh.widget.ui.LocaleHelper
 import ua.dazhboh.widget.widget.GlanceWidgetUpdater
@@ -207,6 +208,12 @@ class ScheduleFetchWorker(
                 timestamp = now.toEpochMilli(),
                 emergency = bundle.isEmergency,
                 hadSchedule = hasTodaySchedule
+            )
+            ScheduleHistoryStore.recordBundle(
+                regionId = settings.regionId,
+                effectiveFeedQueue = feedQueue,
+                bundle = bundle,
+                now = now
             )
 
             // Update widget & reschedule all alarms with fresh data

@@ -114,6 +114,15 @@ private data class ChangelogRelease(
 
 private val changelogReleasesUk = listOf(
     ChangelogRelease(
+        version = "v1.2.0",
+        tag = null,
+        bullets = listOf(
+            "Додано інтерактивний спойлер «Статистика» на основі локальної збереженої історії графіків (без жодної аналітики чи передачі даних).",
+            "Реалізовано плавний перемикач періодів (День / Тиждень / Місяць), шкалу співвідношення часу зі світлом та без нього, мінімальну/середню/максимальну тривалість вікна відключень та аналіз за днями тижня й числами місяця.",
+            "Додано інтерактивну стовпчикову діаграму з плавним морфінгом висоти стовпців і пунктирної лінії середнього: натискання на будь-який стовпець відкриває точні інтервали відключень (HH:mm–HH:mm) і підсумки за цей період."
+        )
+    ),
+    ChangelogRelease(
         version = "v1.1.9",
         tag = null,
         bullets = listOf(
@@ -296,6 +305,15 @@ private val changelogReleasesUk = listOf(
 )
 
 private val changelogReleasesEn = listOf(
+    ChangelogRelease(
+        version = "v1.2.0",
+        tag = null,
+        bullets = listOf(
+            "Added an interactive \"Statistics\" spoiler powered 100% by locally persisted daily schedule snapshots (no analytics SDKs or telemetry).",
+            "Added a fluid sliding Day / Week / Month period selector, morphing power-on vs power-off ratio bar, min/avg/max outage window breakdown, and weekday & day-of-month pattern insights.",
+            "Built an interactive clickable bar chart with animated bar heights and dashed average line: tapping any bar smoothly transitions the detail card showing exact outage intervals (HH:mm–HH:mm) and totals."
+        )
+    ),
     ChangelogRelease(
         version = "v1.1.9",
         tag = null,
