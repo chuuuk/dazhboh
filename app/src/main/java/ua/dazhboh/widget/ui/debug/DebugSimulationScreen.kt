@@ -126,8 +126,9 @@ private val changelogReleasesUk = listOf(
         version = "v1.2.1",
         tag = null,
         bullets = listOf(
-            "Оновлено режими «День / Тиждень / Місяць» у спойлері «Статистика»: у «Дні» шкала показує зелений і червоний баланс з карткою деталей дня, а в «Тижні» та «Місяці» — чистий червоний індикатор часу без світла та повне зведення періоду.",
-            "Додано плавну горизонтальну навігацію свайпами (та стрілками) по днях, тижнях і місяцях зі збереженням клікабельності стовпців графіка та без конфліктів із вертикальним прокручуванням.",
+            "Перенесено показ тривалості «Без світла» в один рядок поруч із «Сьогодні» та «Завтра» на головній картці й віджеті 4×3 (включно з «0 год», коли завтра відключень немає), залишивши нижній рядок «Оновлено о …» чистим.",
+            "Оновлено режими «День / Тиждень / Місяць» у спойлері «Статистика» зі свайп-навігацією та синхронізацією всіх підсумків, мінімумів/середніх/максимумів і вибору стовпців при перемиканні періодів, гортанні сторінок і оновленні графіків.",
+            "Виправлено обробку та форматування порожніх і пропущених дат у статистиці: чистий формат dd.MM без зламаних закінчень, чітке розрізнення днів без відключень і незаписаних дат та відсутність хибних дат.",
             "Очищено оформлення «Статистики»: прибрано зелену галочку із заголовка спойлера (залишився лише шеврон) та напівпрозорий зовнішній ореол навколо вибраного стовпця."
         )
     ),
@@ -336,8 +337,9 @@ private val changelogReleasesEn = listOf(
         version = "v1.2.1",
         tag = null,
         bullets = listOf(
-            "Unified Day / Week / Month modes in the Statistics spoiler: Day mode shows the green/red power balance and day details card, while Week and Month modes show a clean red outage-only indicator and full period summaries.",
-            "Added smooth horizontal swipe (and arrow) navigation across days, weeks, and months while keeping bar taps responsive and conflict-free with vertical scrolling.",
+            "Placed total outage hours inline beside Today and Tomorrow rows on the 4×3 widget and dashboard preview (including 0h when tomorrow has no outages), keeping the bottom \"Updated at\" row clean.",
+            "Unified Day / Week / Month modes in the Statistics spoiler with swipe navigation and reliable synchronization of totals, min/avg/max metrics, and bar selections across period switches, page swipes, and schedule updates.",
+            "Fixed empty and missing date handling in Statistics: clean dd.MM formatting without broken ordinal suffixes, distinct rendering for zero-outage vs unrecorded dates, and clamped calendar bounds.",
             "Cleaned up Statistics styling by removing the green checkmark from the Statistics spoiler header (chevron only) and removing the translucent outer halo around selected chart bars."
         )
     ),

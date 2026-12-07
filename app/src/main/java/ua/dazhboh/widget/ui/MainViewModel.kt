@@ -297,6 +297,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private var draftInitialized = false
+    private var lastStatsDate: LocalDate? = null
     private var isSystemDarkMode: Boolean =
         (application.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -334,6 +335,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val period = periodOverride ?: current.statsPeriod
         val isEn = LocaleHelper.isEnglish(getApplication(), language)
         val today = LocalDate.now(TimeUtils.KYIV_ZONE)
+        lastStatsDate = today
         val snapshots = if (settings.isConfigured) {
             ScheduleHistoryStore.getSnapshotsForSettings(settings)
         } else {
@@ -525,6 +527,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     previewWidgetUiState = previewState
                 )
             }
+        }
+        val today = LocalDate.now(TimeUtils.KYIV_ZONE)
+        if (lastStatsDate != today) {
+            recomputeStatistics()
         }
     }
 
@@ -1187,6 +1193,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isPreviewLoading = false
             )
         }
+        recomputeStatistics(languageOverride = _uiState.value.settings.language)
     }
 
     fun onNotifyChangesChange(enabled: Boolean) {
@@ -1631,6 +1638,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onAppResumed() {
         recomputeUiState()
+        recomputeStatistics()
         onResumeCheckInstallPermission()
         val current = _uiState.value.appUpdate
         val busyOrReady = updateCheckJob?.isActive == true ||

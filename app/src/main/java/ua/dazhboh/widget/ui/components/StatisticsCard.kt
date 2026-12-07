@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -135,23 +136,7 @@ fun StatisticsCard(
     val safePages = remember(pages) {
         if (pages.isNotEmpty()) pages else emptyList()
     }
-    val initialPage = (safePages.size - 1).coerceAtLeast(0)
-    val pagerState = rememberPagerState(
-        initialPage = initialPage,
-        pageCount = { safePages.size.coerceAtLeast(1) }
-    )
-    val coroutineScope = rememberCoroutineScope()
-
-    // Jump cleanly to the latest period page when switching between Day / Week / Month
-    LaunchedEffect(selectedPeriod, safePages.size) {
-        val target = (safePages.size - 1).coerceAtLeast(0)
-        if (pagerState.currentPage != target) {
-            pagerState.scrollToPage(target)
-        }
-    }
-
-    val activeReport = safePages.getOrNull(pagerState.currentPage) ?: safePages.lastOrNull()
-    val totalSavedDays = activeReport?.totalSavedDaysCount ?: 0
+    val totalSavedDays = safePages.lastOrNull()?.totalSavedDaysCount ?: 0
 
     // No status checkmark icon in the Statistics spoiler header (chevron only)
     SettingsAccordionCard(
@@ -170,51 +155,72 @@ fun StatisticsCard(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        if (!isConfigured || safePages.isEmpty() || activeReport == null) {
+        if (!isConfigured || safePages.isEmpty()) {
             EmptyStatisticsPlaceholder(isConfigured = isConfigured)
         } else {
-            // 2. Period navigator bar (shows active date / week range / month + tap arrows alongside swipe)
-            PeriodNavigatorHeader(
-                report = activeReport,
-                canGoPrevious = pagerState.currentPage > 0,
-                canGoNext = pagerState.currentPage < safePages.lastIndex,
-                onPrevious = {
-                    val prev = (pagerState.currentPage - 1).coerceAtLeast(0)
-                    coroutineScope.launch { pagerState.animateScrollToPage(prev) }
-                },
-                onNext = {
-                    val next = (pagerState.currentPage + 1).coerceAtMost(safePages.lastIndex)
-                    coroutineScope.launch { pagerState.animateScrollToPage(next) }
+            // Key pager state by selectedPeriod so switching Day / Week / Month always lands immediately
+            // on the latest page of the new period with zero stale-index flash or lingering selection.
+            key(selectedPeriod) {
+                val initialPage = (safePages.size - 1).coerceAtLeast(0)
+                val pagerState = rememberPagerState(
+                    initialPage = initialPage,
+                    pageCount = { safePages.size.coerceAtLeast(1) }
+                )
+                val coroutineScope = rememberCoroutineScope()
+
+                LaunchedEffect(safePages.size) {
+                    val lastIdx = (safePages.size - 1).coerceAtLeast(0)
+                    if (pagerState.currentPage > lastIdx) {
+                        pagerState.scrollToPage(lastIdx)
+                    }
                 }
-            )
 
-            Spacer(modifier = Modifier.height(10.dp))
+                val activePageIndex = pagerState.currentPage.coerceIn(0, safePages.lastIndex)
+                val activeReport = safePages[activePageIndex]
 
-            // 3. Symmetric Ratio Bar:
-            //    - DAY mode: Green (power on) + Red (power off)
-            //    - WEEK / MONTH modes: Clean Red-only outage indicator on neutral track
-            SymmetricPeriodRatioBar(
-                report = activeReport,
-                isEnglish = isEnglish
-            )
+                // 2. Period navigator bar (shows active date / week range / month + tap arrows alongside swipe)
+                PeriodNavigatorHeader(
+                    report = activeReport,
+                    canGoPrevious = activePageIndex > 0,
+                    canGoNext = activePageIndex < safePages.lastIndex,
+                    onPrevious = {
+                        val prev = (activePageIndex - 1).coerceAtLeast(0)
+                        coroutineScope.launch { pagerState.animateScrollToPage(prev) }
+                    },
+                    onNext = {
+                        val next = (activePageIndex + 1).coerceAtMost(safePages.lastIndex)
+                        coroutineScope.launch { pagerState.animateScrollToPage(next) }
+                    }
+                )
 
-            Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-            // 4. Horizontally swipeable pager across Days / Weeks / Months
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 1,
-                key = { idx -> safePages.getOrNull(idx)?.pageId ?: "empty_$idx" },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing))
-            ) { pageIndex ->
-                val pageReport = safePages.getOrNull(pageIndex) ?: activeReport
-                StatisticsPeriodPageContent(
-                    report = pageReport,
-                    isActivePage = pageIndex == pagerState.currentPage,
+                // 3. Symmetric Ratio Bar:
+                //    - DAY mode: Green (power on) + Red (power off)
+                //    - WEEK / MONTH modes: Clean Red-only outage indicator on neutral track
+                SymmetricPeriodRatioBar(
+                    report = activeReport,
                     isEnglish = isEnglish
                 )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // 4. Horizontally swipeable pager across Days / Weeks / Months
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 1,
+                    key = { idx -> safePages.getOrNull(idx)?.pageId ?: "empty_$idx" },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize(animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing))
+                ) { pageIndex ->
+                    val pageReport = safePages.getOrNull(pageIndex) ?: activeReport
+                    StatisticsPeriodPageContent(
+                        report = pageReport,
+                        isActivePage = pageIndex == activePageIndex,
+                        isEnglish = isEnglish
+                    )
+                }
             }
         }
 
@@ -446,6 +452,8 @@ private fun SymmetricPeriodRatioBar(
         Spacer(modifier = Modifier.height(6.dp))
 
         if (isDayMode) {
+            val offPctInt = report.powerOffPercent.roundToInt().coerceIn(0, 100)
+            val onPctInt = (100 - offPctInt).coerceIn(0, 100)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -454,7 +462,7 @@ private fun SymmetricPeriodRatioBar(
                 RatioLegendLabel(
                     dotColor = CheckGreen,
                     text = if (report.hasData) {
-                        "${locString(R.string.stats_with_power)}: ${ScheduleStatisticsCalculator.formatDuration(report.totalPowerOnMinutes, isEnglish)} (${report.powerOnPercent.roundToInt()}%)"
+                        "${locString(R.string.stats_with_power)}: ${ScheduleStatisticsCalculator.formatDuration(report.totalPowerOnMinutes, isEnglish)} ($onPctInt%)"
                     } else {
                         "${locString(R.string.stats_with_power)}: —"
                     }
@@ -462,7 +470,7 @@ private fun SymmetricPeriodRatioBar(
                 RatioLegendLabel(
                     dotColor = OutageCoral,
                     text = if (report.hasData) {
-                        "${locString(R.string.stats_without_power)}: ${report.powerOffPercent.roundToInt()}%"
+                        "${locString(R.string.stats_without_power)}: $offPctInt%"
                     } else {
                         "${locString(R.string.stats_without_power)}: —"
                     }
@@ -526,7 +534,7 @@ private fun StatisticsPeriodPageContent(
     when (report.period) {
         StatsPeriod.DAY -> {
             // Day mode: interactive segment bar chart with main-widget-style popover + STATIC day summary card
-            var selectedSegmentIdx by remember(report.pageId) { mutableStateOf<Int?>(null) }
+            var selectedSegmentIdx by remember(report.pageId, report.daySegments) { mutableStateOf<Int?>(null) }
 
             // Dismiss any open popover when swiping away from this day page
             LaunchedEffect(isActivePage) {
@@ -558,8 +566,15 @@ private fun StatisticsPeriodPageContent(
         }
 
         StatsPeriod.WEEK, StatsPeriod.MONTH -> {
-            var tappedBarIndex by remember(report.pageId) { mutableStateOf<Int?>(null) }
+            var tappedBarIndex by remember(report.pageId, report.bars) { mutableStateOf<Int?>(null) }
             val isMonthMode = report.period == StatsPeriod.MONTH
+
+            // Clear any tapped day selection when swiping away from this page
+            LaunchedEffect(isActivePage) {
+                if (!isActivePage && tappedBarIndex != null) {
+                    tappedBarIndex = null
+                }
+            }
 
             Column(modifier = Modifier.fillMaxWidth()) {
                 PairedPowerBarChart(
@@ -569,7 +584,9 @@ private fun StatisticsPeriodPageContent(
                     isMonthMode = isMonthMode,
                     selectedIndex = tappedBarIndex,
                     onSelectBar = { idx ->
-                        tappedBarIndex = if (tappedBarIndex == idx) null else idx
+                        if (report.hasData) {
+                            tappedBarIndex = if (tappedBarIndex == idx) null else idx
+                        }
                     },
                     isEnglish = isEnglish
                 )
@@ -682,7 +699,7 @@ private fun DaySegmentBarChart(
     val chartAreaHeight = 122.dp
     val density = LocalDensity.current
     val barCentersPx = remember(segments) { mutableStateMapOf<Int, Float>() }
-    val popoverVisibleState = remember { MutableTransitionState(false) }
+    val popoverVisibleState = remember(segments) { MutableTransitionState(false) }
     var displayedSegment by remember(segments) { mutableStateOf<DaySegmentItem?>(null) }
     var displayedAnchorCenterPx by remember(segments) { mutableStateOf(0f) }
 
@@ -1716,14 +1733,14 @@ private fun PeriodSummaryBottomCard(
                 val leastText = if (report.period == StatsPeriod.WEEK) {
                     "${ScheduleStatisticsCalculator.shortWeekdayLabel(least.key, isEnglish)} · ${ScheduleStatisticsCalculator.formatCompactHours(least.avgOutageMinutes, isEnglish)}"
                 } else {
-                    val dayStr = if (isEnglish) "#${least.key}" else "${least.key}-е"
-                    "$dayStr · ${ScheduleStatisticsCalculator.formatCompactHours(least.avgOutageMinutes, isEnglish)}"
+                    val dateStr = ScheduleStatisticsCalculator.formatMonthDayDate(report.scopeStart, least.key)
+                    "$dateStr · ${ScheduleStatisticsCalculator.formatCompactHours(least.avgOutageMinutes, isEnglish)}"
                 }
                 val mostText = if (report.period == StatsPeriod.WEEK) {
                     "${ScheduleStatisticsCalculator.shortWeekdayLabel(most.key, isEnglish)} · ${ScheduleStatisticsCalculator.formatCompactHours(most.avgOutageMinutes, isEnglish)}"
                 } else {
-                    val dayStr = if (isEnglish) "#${most.key}" else "${most.key}-е"
-                    "$dayStr · ${ScheduleStatisticsCalculator.formatCompactHours(most.avgOutageMinutes, isEnglish)}"
+                    val dateStr = ScheduleStatisticsCalculator.formatMonthDayDate(report.scopeStart, most.key)
+                    "$dateStr · ${ScheduleStatisticsCalculator.formatCompactHours(most.avgOutageMinutes, isEnglish)}"
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),

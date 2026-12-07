@@ -287,4 +287,158 @@ class ScheduleStatisticsTest {
         assertNotNull(reloaded.first().outageWindows.firstOrNull())
         assertEquals("04:00–08:00", reloaded.first().outageWindows.first().formatRange())
     }
+
+    @Test
+    fun missingAndEmptyDates_distinguishZeroOutageFromUnrecordedAndSkipMalformedSnapshots() {
+        val mon = LocalDate.of(2026, 11, 30) // zero outages (recorded)
+        val tue = LocalDate.of(2026, 12, 1)  // unrecorded gap
+        val wed = LocalDate.of(2026, 12, 2)  // 22:00-24:00 (120m)
+        val thu = LocalDate.of(2026, 12, 3)  // unrecorded gap (breaks midnight merge with Fri!)
+        val fri = LocalDate.of(2026, 12, 4)  // 00:00-02:00 (120m)
+        val future = LocalDate.of(2026, 12, 5)
+
+        val malformed = DailyScheduleSnapshot(
+            addressKey = "kyiv|4.2",
+            dateIso = "not-a-date",
+            totalDayMinutes = 1440,
+            outageWindows = listOf(OutageWindow(0, 120))
+        )
+        val zeroDurationDay = DailyScheduleSnapshot(
+            addressKey = "kyiv|4.2",
+            dateIso = tue.toString(),
+            totalDayMinutes = 0,
+            outageWindows = emptyList()
+        )
+        val snapshots = listOf(
+            snap(mon),
+            snap(wed, 1320 to 1440),
+            snap(fri, 0 to 120),
+            snap(future, 0 to 300),
+            malformed,
+            zeroDurationDay
+        )
+
+        // Unrecorded gap day (Tue)
+        val tueReport = ScheduleStatisticsCalculator.calculateForDay(snapshots, tue, fri)
+        assertFalse(tueReport.hasData)
+        assertEquals("01.12.2026", tueReport.periodLabel)
+        assertEquals(0, tueReport.trackedDaysCount)
+        assertEquals(0, tueReport.totalOutageMinutes)
+        assertEquals(0, tueReport.totalPowerOnMinutes)
+        assertTrue(tueReport.daySegments.isEmpty())
+        assertEquals(6, tueReport.bars.size)
+        assertTrue(tueReport.bars.all { !it.hasData })
+
+        // Week report: only Mon, Wed, Fri are valid tracked days (3 days, NOT 7 and NOT future/malformed)
+        val weekReport = ScheduleStatisticsCalculator.calculate(snapshots, StatsPeriod.WEEK, fri)
+        assertTrue(weekReport.hasData)
+        assertEquals(3, weekReport.trackedDaysCount)
+        assertEquals(3, weekReport.totalSavedDaysCount)
+        assertEquals(240, weekReport.totalOutageMinutes)
+        assertEquals(3 * 1440 - 240, weekReport.totalPowerOnMinutes)
+        // Average across 3 tracked days = 240 / 3 = 80m (not diluted by unrecorded days)
+        assertEquals(80f, weekReport.averageBarOutageMinutes, 0.01f)
+        // Midnight-spanning outages on Wed (22:00-24:00) and Fri (00:00-02:00) do NOT merge across missing Thu
+        assertEquals(2, weekReport.windowStats.outageCount)
+        assertEquals(120, weekReport.windowStats.minMinutes)
+        assertEquals(120, weekReport.windowStats.maxMinutes)
+
+        // Zero-outage recorded day (Mon) vs unrecorded day (Tue) in bars
+        assertTrue(weekReport.bars[0].hasData)
+        assertEquals(1440, weekReport.bars[0].powerOnMinutes)
+        assertEquals(0, weekReport.bars[0].outageMinutes)
+        assertFalse(weekReport.bars[1].hasData)
+        assertEquals(0, weekReport.bars[1].powerOnMinutes)
+        assertEquals(0, weekReport.bars[1].outageMinutes)
+        assertFalse(weekReport.bars[5].hasData) // Sat (future)
+    }
+
+    @Test
+    fun formatMonthDayDate_formatsCleanDdMmAndClampsOutOfRangeDays() {
+        assertEquals("03.12", ScheduleStatisticsCalculator.formatMonthDayDate(LocalDate.of(2026, 12, 1), 3))
+        assertEquals("15.12", ScheduleStatisticsCalculator.formatMonthDayDate(LocalDate.of(2026, 12, 1), 15))
+        // Non-leap February clamps out-of-range days cleanly without throwing or showing bogus dates
+        assertEquals("01.02", ScheduleStatisticsCalculator.formatMonthDayDate(LocalDate.of(2026, 2, 1), 0))
+        assertEquals("28.02", ScheduleStatisticsCalculator.formatMonthDayDate(LocalDate.of(2026, 2, 1), 31))
+        // Leap February
+        assertEquals("29.02", ScheduleStatisticsCalculator.formatMonthDayDate(LocalDate.of(2024, 2, 1), 29))
+        assertEquals("29.02", ScheduleStatisticsCalculator.formatMonthDayDate(LocalDate.of(2024, 2, 1), 31))
+    }
+
+    @Test
+    fun patternSummary_hidesComparisonWhenAllTrackedDaysHaveEqualOutages() {
+        val day1 = LocalDate.of(2026, 12, 1)
+        val day2 = LocalDate.of(2026, 12, 2)
+        val equalZeroSnapshots = listOf(snap(day1), snap(day2))
+
+        val weekReport = ScheduleStatisticsCalculator.calculate(equalZeroSnapshots, StatsPeriod.WEEK, day2)
+        assertFalse(weekReport.weekdayPattern.hasComparison)
+
+        val monthReport = ScheduleStatisticsCalculator.calculate(equalZeroSnapshots, StatsPeriod.MONTH, day2)
+        assertFalse(monthReport.monthDayPattern.hasComparison)
+    }
+
+    @Test
+    fun recalculationAcrossPeriodSwitchesAndHistoryUpdates_keepsMetricsInSync() {
+        val day1 = LocalDate.of(2026, 12, 1)
+        val day2 = LocalDate.of(2026, 12, 2)
+
+        val initial = listOf(
+            snap(day1, 0 to 120),
+            snap(day2, 360 to 540)
+        )
+        val dayInitial = ScheduleStatisticsCalculator.buildPeriodPages(initial, StatsPeriod.DAY, day2).last()
+        val weekInitial = ScheduleStatisticsCalculator.buildPeriodPages(initial, StatsPeriod.WEEK, day2).last()
+        val monthInitial = ScheduleStatisticsCalculator.buildPeriodPages(initial, StatsPeriod.MONTH, day2).last()
+
+        assertEquals(180, dayInitial.totalOutageMinutes)
+        assertEquals(300, weekInitial.totalOutageMinutes)
+        assertEquals(300, monthInitial.totalOutageMinutes)
+        assertEquals(120, weekInitial.windowStats.minMinutes)
+        assertEquals(180, weekInitial.windowStats.maxMinutes)
+
+        // Schedule for day2 updates with an additional 240m outage
+        val updated = listOf(
+            snap(day1, 0 to 120),
+            snap(day2, 360 to 540, 900 to 1140, scheduleChangeCount = 1)
+        )
+        val dayUpdated = ScheduleStatisticsCalculator.buildPeriodPages(updated, StatsPeriod.DAY, day2).last()
+        val weekUpdated = ScheduleStatisticsCalculator.buildPeriodPages(updated, StatsPeriod.WEEK, day2).last()
+        val monthUpdated = ScheduleStatisticsCalculator.buildPeriodPages(updated, StatsPeriod.MONTH, day2).last()
+
+        assertEquals(420, dayUpdated.totalOutageMinutes)
+        assertEquals(1, dayUpdated.scheduleChangesCount)
+        assertEquals(540, weekUpdated.totalOutageMinutes)
+        assertEquals(540, monthUpdated.totalOutageMinutes)
+        assertEquals(3, weekUpdated.windowStats.outageCount)
+        assertEquals(120, weekUpdated.windowStats.minMinutes)
+        assertEquals(180, weekUpdated.windowStats.avgMinutes)
+        assertEquals(240, weekUpdated.windowStats.maxMinutes)
+        assertEquals(420, monthUpdated.bars[1].outageMinutes)
+        assertEquals(1020, monthUpdated.bars[1].powerOnMinutes)
+    }
+
+    @Test
+    fun buildPeriodPages_clampsOldHistoryToMaximumPeriodBounds() {
+        val today = LocalDate.of(2026, 12, 7)
+        // Very old snapshot 2 years in the past should not create unbounded pages
+        val snapshots = listOf(
+            snap(LocalDate.of(2024, 1, 10), 60 to 180),
+            snap(today, 120 to 300)
+        )
+
+        val dayPages = ScheduleStatisticsCalculator.buildPeriodPages(snapshots, StatsPeriod.DAY, today)
+        assertEquals(90, dayPages.size) // today - 89 .. today inclusive
+        assertEquals(today.minusDays(89), dayPages.first().scopeStart)
+        assertEquals(today, dayPages.last().scopeStart)
+
+        val weekPages = ScheduleStatisticsCalculator.buildPeriodPages(snapshots, StatsPeriod.WEEK, today)
+        assertEquals(26, weekPages.size) // currentWeek - 25 .. currentWeek inclusive
+        assertEquals(today, weekPages.last().scopeStart) // Dec 7, 2026 is Monday
+
+        val monthPages = ScheduleStatisticsCalculator.buildPeriodPages(snapshots, StatsPeriod.MONTH, today)
+        assertEquals(12, monthPages.size) // currentMonth - 11 .. currentMonth inclusive
+        assertEquals(LocalDate.of(2026, 1, 1), monthPages.first().scopeStart)
+        assertEquals(LocalDate.of(2026, 12, 1), monthPages.last().scopeStart)
+    }
 }

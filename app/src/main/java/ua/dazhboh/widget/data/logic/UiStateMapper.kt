@@ -49,10 +49,11 @@ data class UiStrings(
         }
     }
 
-    fun formatOutageTotal(totalMinutes: Int): String {
-        if (totalMinutes <= 0) return ""
-        val h = totalMinutes / 60
-        val m = totalMinutes % 60
+    fun formatOutageTotal(totalMinutes: Int, includeZero: Boolean = false): String {
+        val safeMinutes = totalMinutes.coerceAtLeast(0)
+        if (safeMinutes == 0 && !includeZero) return ""
+        val h = safeMinutes / 60
+        val m = safeMinutes % 60
         return if (isEnglish) {
             when {
                 m == 0 -> "Outages: ${h}h"
@@ -340,11 +341,24 @@ object UiStateMapper {
             emptyList()
         }
 
-        // Total scheduled outage minutes for today (sum of OFF intervals within 0..dayDurationMin)
+        // Total scheduled outage minutes for today and tomorrow (when formed)
         val todayOutageMinutes = dayStrip
             .filter { it.state == PowerState.OFF }
             .sumOf { (it.endMinute - it.startMinute).coerceAtLeast(0) }
         val todayOutageLabel = strings.formatOutageTotal(todayOutageMinutes)
+
+        val tomorrowOutageMinutes = if (hasFormedTomorrow) {
+            tomorrowTimelineSegments
+                .filter { it.state == PowerState.OFF }
+                .sumOf { (it.endMinute - it.startMinute).coerceAtLeast(0) }
+        } else {
+            0
+        }
+        val tomorrowOutageLabel = if (hasFormedTomorrow) {
+            strings.formatOutageTotal(tomorrowOutageMinutes, includeZero = true)
+        } else {
+            ""
+        }
 
         // Text lines for today and tomorrow (hide tomorrow line completely until formed)
         val todayLine = formatDayLine(strings.todayPrefix, todayIntervals, strings)
@@ -371,6 +385,8 @@ object UiStateMapper {
             tomorrowLine = tomorrowLine,
             todayOutageMinutes = todayOutageMinutes,
             todayOutageLabel = todayOutageLabel,
+            tomorrowOutageMinutes = tomorrowOutageMinutes,
+            tomorrowOutageLabel = tomorrowOutageLabel,
             updatedAt = updatedAt,
             stale = isStale,
             queueLabel = queueName,

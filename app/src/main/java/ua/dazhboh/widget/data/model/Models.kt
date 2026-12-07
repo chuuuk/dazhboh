@@ -204,6 +204,8 @@ data class WidgetUiState(
     val tomorrowLine: String,
     val todayOutageMinutes: Int = 0,
     val todayOutageLabel: String = "",
+    val tomorrowOutageMinutes: Int = 0,
+    val tomorrowOutageLabel: String = "",
     val updatedAt: String,
     val stale: Boolean,
     val queueLabel: String = "",

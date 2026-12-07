@@ -391,14 +391,31 @@ fun DashboardCard(
                         }
                     }
 
-                    // Today text line right below today's timeline
-                    Text(
-                        text = uiState.todayLine,
-                        color = textColor,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Normal,
-                        maxLines = 2
-                    )
+                    // Today text line right below today's timeline, with Today's outage total aligned on the right
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Text(
+                            text = uiState.todayLine,
+                            color = textColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (uiState.todayOutageLabel.isNotBlank()) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = uiState.todayOutageLabel,
+                                color = mutedColor,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
 
                     // Conditional interactive Tomorrow 24h timeline bar
                     AnimatedVisibility(
@@ -420,23 +437,40 @@ fun DashboardCard(
                         }
                     }
 
-                    // Tomorrow text line right below tomorrow's timeline (or compactly below today's when unformed)
+                    // Tomorrow text line right below tomorrow's timeline, with Tomorrow's outage total aligned on the right
                     AnimatedVisibility(
                         visible = uiState.tomorrowLine.isNotBlank(),
                         enter = expandVertically(tween(200)) + fadeIn(tween(200)),
                         exit = shrinkVertically(tween(150)) + fadeOut(tween(150))
                     ) {
-                        Column {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             if (uiState.tomorrowTimelineSegments.isEmpty()) {
                                 Spacer(modifier = Modifier.height(2.dp))
                             }
-                            Text(
-                                text = uiState.tomorrowLine,
-                                color = textColor,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Normal,
-                                maxLines = 2
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Text(
+                                    text = uiState.tomorrowLine,
+                                    color = textColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    maxLines = 2,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (uiState.tomorrowOutageLabel.isNotBlank()) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = uiState.tomorrowOutageLabel,
+                                        color = mutedColor,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -447,30 +481,14 @@ fun DashboardCard(
                     val sourceSuffix = if (uiState.sourceName.isNotBlank()) " • ${uiState.sourceName}" else ""
                     val updatedText = "$updatedPrefix ${uiState.updatedAt}$sourceSuffix" +
                             if (uiState.stale) " · $staleStr" else ""
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = updatedText,
-                            color = mutedColor,
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (uiState.todayOutageLabel.isNotBlank()) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = uiState.todayOutageLabel,
-                                color = mutedColor,
-                                fontSize = 10.sp,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
+                    Text(
+                        text = updatedText,
+                        color = mutedColor,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }

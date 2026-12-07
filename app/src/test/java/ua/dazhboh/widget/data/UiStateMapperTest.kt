@@ -301,6 +301,38 @@ class UiStateMapperTest {
         val noDataState = UiStateMapper.mapToUiState(null, false, now)
         assertEquals(0, noDataState.todayOutageMinutes)
         assertEquals("", noDataState.todayOutageLabel)
+        assertEquals(0, noDataState.tomorrowOutageMinutes)
+        assertEquals("", noDataState.tomorrowOutageLabel)
+    }
+
+    @Test
+    fun testTomorrowOutageDurationLabelIncludesZeroHoursWhenFormed() {
+        val today = LocalDate.of(2026, 11, 20)
+        val tomorrow = LocalDate.of(2026, 11, 21)
+        val now = ZonedDateTime.of(2026, 11, 20, 18, 0, 0, 0, TimeUtils.KYIV_ZONE).toInstant()
+
+        val todaySched = createDay(today, listOf(0..11 to PowerState.OFF))
+
+        // Tomorrow formed with 6.5h OFF (13 half-hour slots: 0..12)
+        val tomorrowWithOutages = createDay(tomorrow, listOf(0..12 to PowerState.OFF))
+        val ukWith = UiStateMapper.mapToUiState(ScheduleBundle(todaySched, tomorrowWithOutages), false, now, strings = UiStrings.UK)
+        val enWith = UiStateMapper.mapToUiState(ScheduleBundle(todaySched, tomorrowWithOutages), false, now, strings = UiStrings.EN)
+        assertEquals(390, ukWith.tomorrowOutageMinutes)
+        assertEquals("Без світла: 6,5 год", ukWith.tomorrowOutageLabel)
+        assertEquals("Outages: 6.5h", enWith.tomorrowOutageLabel)
+
+        // Tomorrow formed with 0h OFF (all day ON) -> explicitly shows "0 год" / "0h"
+        val tomorrowAllOn = createDay(tomorrow, listOf(0..47 to PowerState.ON))
+        val ukZero = UiStateMapper.mapToUiState(ScheduleBundle(todaySched, tomorrowAllOn), false, now, strings = UiStrings.UK)
+        val enZero = UiStateMapper.mapToUiState(ScheduleBundle(todaySched, tomorrowAllOn), false, now, strings = UiStrings.EN)
+        assertEquals(0, ukZero.tomorrowOutageMinutes)
+        assertEquals("Без світла: 0 год", ukZero.tomorrowOutageLabel)
+        assertEquals("Outages: 0h", enZero.tomorrowOutageLabel)
+
+        // Tomorrow unformed (null) -> blank
+        val unformed = UiStateMapper.mapToUiState(ScheduleBundle(todaySched, null), false, now, strings = UiStrings.UK)
+        assertEquals(0, unformed.tomorrowOutageMinutes)
+        assertEquals("", unformed.tomorrowOutageLabel)
     }
 
     @Test

@@ -1472,23 +1472,46 @@ private fun Widget4x3(
                 Spacer(modifier = GlanceModifier.height(4.dp))
             }
 
-            if (tomorrowBars != null) {
+            // Today row: Сьогодні + inline total outage hours
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
                     text = uiState.todayLine,
                     style = TextStyle(color = textColor, fontSize = 10.sp),
+                    modifier = GlanceModifier.defaultWeight(),
                     maxLines = 1
                 )
-                Spacer(modifier = GlanceModifier.height(5.dp))
+                if (uiState.todayOutageLabel.isNotBlank()) {
+                    Spacer(modifier = GlanceModifier.width(6.dp))
+                    Text(
+                        text = uiState.todayOutageLabel,
+                        style = TextStyle(color = mutedColor, fontSize = 9.5.sp, textAlign = TextAlign.End),
+                        maxLines = 1
+                    )
+                }
+            }
+
+            if (tomorrowBars != null) {
+                Spacer(modifier = GlanceModifier.height(4.dp))
                 Image(
                     provider = ImageProvider(tomorrowBars),
                     contentDescription = uiState.tomorrowLine,
                     contentScale = ContentScale.FillBounds,
                     modifier = GlanceModifier.fillMaxWidth().height(14.dp)
                 )
-                Spacer(modifier = GlanceModifier.height(4.dp))
+                Spacer(modifier = GlanceModifier.height(3.dp))
+            }
+
+            if (uiState.tomorrowLine.isNotBlank()) {
+                if (tomorrowBars == null) {
+                    Spacer(modifier = GlanceModifier.height(2.dp))
+                }
+                // Tomorrow row: Завтра + inline total outage hours (including 0 год / 0h)
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = uiState.tomorrowLine,
@@ -1496,40 +1519,24 @@ private fun Widget4x3(
                         modifier = GlanceModifier.defaultWeight(),
                         maxLines = 1
                     )
-                    Spacer(modifier = GlanceModifier.width(6.dp))
-                    Text(
-                        text = buildUpdatedString(uiState, texts),
-                        style = TextStyle(color = mutedColor, fontSize = 10.sp, textAlign = TextAlign.End),
-                        maxLines = 1
-                    )
-                }
-            } else {
-                Row(
-                    modifier = GlanceModifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    Column(modifier = GlanceModifier.defaultWeight()) {
+                    if (uiState.tomorrowOutageLabel.isNotBlank()) {
+                        Spacer(modifier = GlanceModifier.width(6.dp))
                         Text(
-                            text = uiState.todayLine,
-                            style = TextStyle(color = textColor, fontSize = 10.sp),
+                            text = uiState.tomorrowOutageLabel,
+                            style = TextStyle(color = mutedColor, fontSize = 9.5.sp, textAlign = TextAlign.End),
                             maxLines = 1
                         )
-                        if (uiState.tomorrowLine.isNotBlank()) {
-                            Text(
-                                text = uiState.tomorrowLine,
-                                style = TextStyle(color = textColor, fontSize = 10.sp),
-                                maxLines = 1
-                            )
-                        }
                     }
-                    Spacer(modifier = GlanceModifier.width(6.dp))
-                    Text(
-                        text = buildUpdatedString(uiState, texts),
-                        style = TextStyle(color = mutedColor, fontSize = 10.sp, textAlign = TextAlign.End),
-                        maxLines = 1
-                    )
                 }
             }
+
+            Spacer(modifier = GlanceModifier.height(2.dp))
+            Text(
+                text = buildUpdatedString(uiState, texts),
+                style = TextStyle(color = mutedColor, fontSize = 9.5.sp, textAlign = TextAlign.Start),
+                modifier = GlanceModifier.fillMaxWidth(),
+                maxLines = 1
+            )
         }
     }
 }

@@ -45,10 +45,13 @@ data class DailyScheduleSnapshot(
         get() = LocalDate.parse(dateIso)
 
     val totalOutageMinutes: Int
-        get() = outageWindows.sumOf { it.durationMinutes }.coerceIn(0, totalDayMinutes)
+        get() {
+            val safeDay = totalDayMinutes.coerceAtLeast(0)
+            return outageWindows.sumOf { it.durationMinutes }.coerceIn(0, safeDay)
+        }
 
     val totalPowerOnMinutes: Int
-        get() = (totalDayMinutes - totalOutageMinutes).coerceAtLeast(0)
+        get() = (totalDayMinutes.coerceAtLeast(0) - totalOutageMinutes).coerceAtLeast(0)
 
     companion object {
         fun buildAddressKey(regionId: String, effectiveFeedQueue: String): String {

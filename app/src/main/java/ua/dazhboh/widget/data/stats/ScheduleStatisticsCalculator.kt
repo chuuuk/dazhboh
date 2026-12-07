@@ -42,7 +42,10 @@ data class PatternSummary(
     val buckets: List<PatternRankInsight> = emptyList()
 ) {
     val hasComparison: Boolean
-        get() = leastOutage != null && mostOutage != null && buckets.size >= 2
+        get() = leastOutage != null &&
+            mostOutage != null &&
+            buckets.size >= 2 &&
+            mostOutage.avgOutageMinutes > leastOutage.avgOutageMinutes
 }
 
 /**
@@ -296,7 +299,11 @@ object ScheduleStatisticsCalculator {
         today: LocalDate
     ): LinkedHashMap<LocalDate, DailyScheduleSnapshot> {
         val byDate = LinkedHashMap<LocalDate, DailyScheduleSnapshot>()
-        for (snap in allSnapshots.sortedBy { it.dateIso }) {
+        val ordered = allSnapshots.sortedWith(
+            compareBy<DailyScheduleSnapshot> { it.dateIso }.thenBy { it.updatedAtEpochMs }
+        )
+        for (snap in ordered) {
+            if (snap.totalDayMinutes <= 0) continue
             val d = runCatching { snap.date }.getOrNull() ?: continue
             if (!d.isAfter(today)) {
                 byDate[d] = snap
@@ -660,14 +667,19 @@ object ScheduleStatisticsCalculator {
     fun computeWindowDurationStats(snapshots: List<DailyScheduleSnapshot>): WindowDurationStats {
         if (snapshots.isEmpty()) return WindowDurationStats()
 
-        val sorted = snapshots.sortedBy { it.dateIso }
+        val sorted = snapshots
+            .mapNotNull { snap ->
+                if (snap.totalDayMinutes <= 0) return@mapNotNull null
+                val d = runCatching { snap.date }.getOrNull() ?: return@mapNotNull null
+                d to snap
+            }
+            .sortedBy { it.first }
         val continuousDurations = mutableListOf<Int>()
 
         var pendingCarryDate: LocalDate? = null
         var pendingCarryDuration = 0
 
-        for (snap in sorted) {
-            val date = snap.date
+        for ((date, snap) in sorted) {
             val validWindows = snap.outageWindows
                 .filter { it.durationMinutes > 0 }
                 .sortedBy { it.startMinute }
@@ -733,12 +745,17 @@ object ScheduleStatisticsCalculator {
     }
 
     fun computeWeekdayPattern(snapshots: List<DailyScheduleSnapshot>): PatternSummary {
-        if (snapshots.isEmpty()) return PatternSummary()
-        val grouped = snapshots.groupBy { it.date.dayOfWeek.value }
+        val valid = snapshots.mapNotNull { snap ->
+            if (snap.totalDayMinutes <= 0) return@mapNotNull null
+            val d = runCatching { snap.date }.getOrNull() ?: return@mapNotNull null
+            d to snap
+        }
+        if (valid.isEmpty()) return PatternSummary()
+        val grouped = valid.groupBy { it.first.dayOfWeek.value }
         val buckets = grouped.entries
             .sortedBy { it.key }
             .map { (dayNum, list) ->
-                val total = list.sumOf { it.totalOutageMinutes }
+                val total = list.sumOf { it.second.totalOutageMinutes }
                 val avg = (total.toDouble() / list.size.toDouble()).roundToInt()
                 PatternRankInsight(
                     key = dayNum,
@@ -753,12 +770,17 @@ object ScheduleStatisticsCalculator {
     }
 
     fun computeMonthDayPattern(snapshots: List<DailyScheduleSnapshot>): PatternSummary {
-        if (snapshots.isEmpty()) return PatternSummary()
-        val grouped = snapshots.groupBy { it.date.dayOfMonth }
+        val valid = snapshots.mapNotNull { snap ->
+            if (snap.totalDayMinutes <= 0) return@mapNotNull null
+            val d = runCatching { snap.date }.getOrNull() ?: return@mapNotNull null
+            d to snap
+        }
+        if (valid.isEmpty()) return PatternSummary()
+        val grouped = valid.groupBy { it.first.dayOfMonth }
         val buckets = grouped.entries
             .sortedBy { it.key }
             .map { (dayOfMonth, list) ->
-                val total = list.sumOf { it.totalOutageMinutes }
+                val total = list.sumOf { it.second.totalOutageMinutes }
                 val avg = (total.toDouble() / list.size.toDouble()).roundToInt()
                 PatternRankInsight(
                     key = dayOfMonth,
@@ -869,6 +891,16 @@ object ScheduleStatisticsCalculator {
 
     fun shortWeekdayLabel(dayValue: Int, isEnglish: Boolean): String =
         shortWeekdayLabel(DayOfWeek.of(dayValue.coerceIn(1, 7)), isEnglish)
+
+    /**
+     * Formats a day-of-month within [scopeStart]'s month cleanly as `dd.MM`
+     * (clamping out-of-range days to valid calendar bounds, with no ordinal suffixes).
+     */
+    fun formatMonthDayDate(scopeStart: LocalDate, dayOfMonth: Int): String {
+        val ym = YearMonth.from(scopeStart)
+        val clampedDay = dayOfMonth.coerceIn(1, ym.lengthOfMonth())
+        return ym.atDay(clampedDay).format(DAY_MONTH_FMT)
+    }
 
     fun formatDuration(minutes: Int, isEnglish: Boolean): String {
         val safe = minutes.coerceAtLeast(0)
