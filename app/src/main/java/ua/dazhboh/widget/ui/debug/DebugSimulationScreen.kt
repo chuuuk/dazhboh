@@ -114,6 +114,13 @@ private data class ChangelogRelease(
 
 private val changelogReleasesUk = listOf(
     ChangelogRelease(
+        version = "v1.2.4",
+        tag = null,
+        bullets = listOf(
+            "ОТА-оновлення до версії 1.2.4 (build 25)."
+        )
+    ),
+    ChangelogRelease(
         version = "v1.2.3",
         tag = null,
         bullets = listOf(
@@ -335,6 +342,13 @@ private val changelogReleasesUk = listOf(
 )
 
 private val changelogReleasesEn = listOf(
+    ChangelogRelease(
+        version = "v1.2.4",
+        tag = null,
+        bullets = listOf(
+            "OTA release build v1.2.4 (build 25)."
+        )
+    ),
     ChangelogRelease(
         version = "v1.2.3",
         tag = null,
