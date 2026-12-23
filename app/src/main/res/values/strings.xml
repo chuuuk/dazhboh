@@ -109,6 +109,7 @@
     <string name="all_day_off">без світла весь день</string>
     <string name="updated_at_prefix">Оновлено о</string>
     <string name="updated_label">Оновлено:</string>
+    <string name="schedule_updated_label">Графік оновлено:</string>
     <string name="stale_warning">дані застаріли</string>
     <string name="widget_name">Дажбог</string>
     <string name="widget_name_2x2">Дажбог</string>

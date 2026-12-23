@@ -450,7 +450,7 @@ private fun MainScreen(
 
             // Redesigned footer: timestamp -> thin divider -> compact GitHub update pill -> metadata links
             CompactFooter(
-                formattedUpdatedAt = uiState.formattedUpdatedAt,
+                formattedUpdatedAt = uiState.formattedSourceUpdatedAt,
                 appUpdateState = uiState.appUpdate,
                 onUpdateClick = viewModel::onUpdateSettingsButtonClick,
                 isVersionGestureEnabled = true,

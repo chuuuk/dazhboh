@@ -68,15 +68,19 @@ class ScheduleHistoryRepository(
             ) {
                 return
             }
+            val initialPower = existing?.initialPowerOnMinutes ?: existing?.totalPowerOnMinutes ?: snapshot.initialPowerOnMinutes ?: snapshot.totalPowerOnMinutes
             val merged = if (existing != null) {
                 snapshot.copy(
                     scheduleChangeCount = maxOf(
                         snapshot.scheduleChangeCount,
                         existing.scheduleChangeCount + 1
-                    )
+                    ),
+                    initialPowerOnMinutes = initialPower
                 )
             } else {
-                snapshot
+                snapshot.copy(
+                    initialPowerOnMinutes = initialPower
+                )
             }
             byDate[snapshot.dateIso] = merged
             pruneOldLocked(byDate)
@@ -126,8 +130,9 @@ class ScheduleHistoryRepository(
             val byDate = store.getOrPut(key) { LinkedHashMap() }
             for (snap in newSnapshots) {
                 val existing = byDate[snap.dateIso]
+                val initialPower = existing?.initialPowerOnMinutes ?: existing?.totalPowerOnMinutes ?: snap.initialPowerOnMinutes ?: snap.totalPowerOnMinutes
                 if (existing == null) {
-                    byDate[snap.dateIso] = snap
+                    byDate[snap.dateIso] = snap.copy(initialPowerOnMinutes = initialPower)
                     changed = true
                 } else if (
                     existing.outageWindows != snap.outageWindows ||
@@ -138,7 +143,8 @@ class ScheduleHistoryRepository(
                         scheduleChangeCount = maxOf(
                             snap.scheduleChangeCount,
                             existing.scheduleChangeCount + 1
-                        )
+                        ),
+                        initialPowerOnMinutes = initialPower
                     )
                     changed = true
                 }
@@ -288,7 +294,10 @@ class ScheduleHistoryRepository(
                                     put("dayMin", snap.totalDayMinutes)
                                     put("emergency", snap.isEmergency)
                                     put("updated", snap.updatedAtEpochMs)
-                                    put("changes", snap.scheduleChangeCount)
+                                     put("changes", snap.scheduleChangeCount)
+                                     if (snap.initialPowerOnMinutes != null) {
+                                         put("initialPower", snap.initialPowerOnMinutes)
+                                     }
                                     put("outages", buildJsonArray {
                                         for (w in snap.outageWindows) {
                                             add(buildJsonArray {
@@ -324,6 +333,7 @@ class ScheduleHistoryRepository(
                         val emergency = obj["emergency"]?.jsonPrimitive?.booleanOrNull ?: false
                         val updated = obj["updated"]?.jsonPrimitive?.longOrNull ?: 0L
                         val changes = (obj["changes"]?.jsonPrimitive?.intOrNull ?: 0).coerceAtLeast(0)
+                        val initialPower = obj["initialPower"]?.jsonPrimitive?.intOrNull
                         val outages = obj["outages"]?.jsonArray.orEmpty().mapNotNull { wEl ->
                             val pair = wEl.jsonArray
                             val s = pair.getOrNull(0)?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
@@ -337,7 +347,8 @@ class ScheduleHistoryRepository(
                             outageWindows = outages,
                             isEmergency = emergency,
                             updatedAtEpochMs = updated,
-                            scheduleChangeCount = changes
+                            scheduleChangeCount = changes,
+                            initialPowerOnMinutes = initialPower
                         )
                     }
                     if (list.isNotEmpty()) {

@@ -109,6 +109,7 @@
     <string name="all_day_off">no power all day</string>
     <string name="updated_at_prefix">Updated at</string>
     <string name="updated_label">Updated:</string>
+    <string name="schedule_updated_label">Schedule updated:</string>
     <string name="stale_warning">data is stale</string>
     <string name="widget_name">Dazhboh</string>
     <string name="widget_name_2x2">Dazhboh</string>

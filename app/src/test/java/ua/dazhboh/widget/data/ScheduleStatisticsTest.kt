@@ -441,4 +441,16 @@ class ScheduleStatisticsTest {
         assertEquals(LocalDate.of(2026, 1, 1), monthPages.first().scopeStart)
         assertEquals(LocalDate.of(2026, 12, 1), monthPages.last().scopeStart)
     }
+
+    @Test
+    fun scheduleChangeDirectionIndicator_computesPowerOnDeltaMinutes() {
+        val today = LocalDate.of(2026, 12, 3)
+        val initialSnap = snap(today, 0 to 300, scheduleChangeCount = 0).copy(initialPowerOnMinutes = 1140)
+        val latestSnap = snap(today, 0 to 200, scheduleChangeCount = 1).copy(initialPowerOnMinutes = 1140)
+
+        val report = ScheduleStatisticsCalculator.calculate(listOf(latestSnap), StatsPeriod.DAY, today)
+        assertTrue(report.hasScheduleChanges)
+        assertEquals(1, report.scheduleChangesCount)
+        assertEquals(100, report.powerOnDeltaMinutes)
+    }
 }

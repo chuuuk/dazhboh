@@ -485,6 +485,7 @@ fun DashboardCard(
                         text = updatedText,
                         color = mutedColor,
                         fontSize = 10.sp,
+                        textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth()

@@ -1255,21 +1255,39 @@ private fun StaticDaySummaryBottomCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             // Schedule change indicator for this day
-            val changesDotColor = if (report.hasScheduleChanges) AccentAmber else CheckGreen
-            val changesBgColor = if (report.hasScheduleChanges) {
-                AccentAmber.copy(alpha = 0.14f)
-            } else {
-                CardBg
+            val hasChanges = report.hasScheduleChanges
+            val delta = report.powerOnDeltaMinutes
+            val showDelta = hasChanges && delta != 0
+
+            val changesDotColor = when {
+                showDelta && delta > 0 -> CheckGreen
+                showDelta && delta < 0 -> OutageCoral
+                hasChanges -> AccentAmber
+                else -> CheckGreen
             }
-            val changesBorderColor = if (report.hasScheduleChanges) {
-                AccentAmber.copy(alpha = 0.35f)
-            } else {
-                InputBorder
+            val changesBgColor = when {
+                showDelta && delta > 0 -> CheckGreen.copy(alpha = 0.14f)
+                showDelta && delta < 0 -> OutageCoral.copy(alpha = 0.14f)
+                hasChanges -> AccentAmber.copy(alpha = 0.14f)
+                else -> CardBg
             }
-            val changesLabel = if (report.hasScheduleChanges) {
-                locString(R.string.stats_schedule_changes_logged, report.scheduleChangesCount)
-            } else {
-                locString(R.string.stats_schedule_changes_none)
+            val changesBorderColor = when {
+                showDelta && delta > 0 -> CheckGreen.copy(alpha = 0.35f)
+                showDelta && delta < 0 -> OutageCoral.copy(alpha = 0.35f)
+                hasChanges -> AccentAmber.copy(alpha = 0.35f)
+                else -> InputBorder
+            }
+            val changesLabel = when {
+                showDelta && delta > 0 -> {
+                    val durStr = ScheduleStatisticsCalculator.formatDuration(delta, isEnglish)
+                    "↑ +$durStr ${if (isEnglish) "power" else "світла"}"
+                }
+                showDelta && delta < 0 -> {
+                    val durStr = ScheduleStatisticsCalculator.formatDuration(-delta, isEnglish)
+                    "↓ -$durStr ${if (isEnglish) "power" else "світла"}"
+                }
+                hasChanges -> locString(R.string.stats_schedule_changes_logged, report.scheduleChangesCount)
+                else -> locString(R.string.stats_schedule_changes_none)
             }
 
             Row(

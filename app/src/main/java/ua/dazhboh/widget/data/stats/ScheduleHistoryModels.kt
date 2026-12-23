@@ -39,7 +39,8 @@ data class DailyScheduleSnapshot(
     val outageWindows: List<OutageWindow> = emptyList(),
     val isEmergency: Boolean = false,
     val updatedAtEpochMs: Long = 0L,
-    val scheduleChangeCount: Int = 0
+    val scheduleChangeCount: Int = 0,
+    val initialPowerOnMinutes: Int? = null
 ) {
     val date: LocalDate
         get() = LocalDate.parse(dateIso)
@@ -52,6 +53,12 @@ data class DailyScheduleSnapshot(
 
     val totalPowerOnMinutes: Int
         get() = (totalDayMinutes.coerceAtLeast(0) - totalOutageMinutes).coerceAtLeast(0)
+
+    val initialPowerOn: Int
+        get() = initialPowerOnMinutes ?: totalPowerOnMinutes
+
+    val powerOnDeltaMinutes: Int
+        get() = totalPowerOnMinutes - initialPowerOn
 
     companion object {
         fun buildAddressKey(regionId: String, effectiveFeedQueue: String): String {

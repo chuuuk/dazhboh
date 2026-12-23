@@ -1722,7 +1722,7 @@ fun CompactFooter(
         // 1. Data-updated timestamp line above the divider
         if (formattedUpdatedAt.isNotBlank()) {
             Text(
-                text = "${locString(R.string.updated_label)} $formattedUpdatedAt",
+                text = "${locString(R.string.schedule_updated_label)} $formattedUpdatedAt",
                 fontSize = 11.5.sp,
                 color = TextMuted,
                 textAlign = TextAlign.Center

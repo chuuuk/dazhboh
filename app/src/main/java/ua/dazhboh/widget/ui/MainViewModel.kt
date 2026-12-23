@@ -230,6 +230,7 @@ data class MainUiState(
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
     val formattedUpdatedAt: String = "",
+    val formattedSourceUpdatedAt: String = "",
     val appUpdate: AppUpdateUiState = AppUpdateUiState.Idle,
     val showUpdateDialog: Boolean = false,
     val statsPeriod: StatsPeriod = StatsPeriod.WEEK,
@@ -423,6 +424,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     ""
                 }
+                val sourceUpdatedStr = if (settings.lastFetchTimestamp > 0L) {
+                    TimeUtils.formatKyivDate(Instant.ofEpochMilli(settings.lastFetchTimestamp))
+                } else {
+                    val latestChange = ScheduleHistoryStore.getSnapshotsForSettings(settings).maxByOrNull { it.updatedAtEpochMs }?.updatedAtEpochMs ?: 0L
+                    if (latestChange > 0L) TimeUtils.formatKyivDate(Instant.ofEpochMilli(latestChange)) else ""
+                }
                 _uiState.update { current ->
                     val nextDraft = if (!draftInitialized) {
                         draftInitialized = true
@@ -475,6 +482,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         isPreviewMode = stillPreview,
                         previewWidgetUiState = updatedPreview,
                         formattedUpdatedAt = updatedStr,
+                        formattedSourceUpdatedAt = sourceUpdatedStr,
                         errorMessage = settings.lastError.takeIf { err -> err.isNotBlank() }
                     )
                 }
