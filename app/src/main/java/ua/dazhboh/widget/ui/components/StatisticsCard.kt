@@ -761,35 +761,7 @@ private fun DaySegmentBarChart(
                 )
             }
 
-            if (segments.isEmpty()) {
-                // Balanced placeholder bars when no schedule is saved for this day
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    repeat(6) {
-                        Canvas(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .padding(top = 10.dp, bottom = 4.dp)
-                        ) {
-                            val barWidth = (size.width * 0.62f).coerceIn(10.dp.toPx(), 28.dp.toPx())
-                            val left = (size.width - barWidth) / 2f
-                            val barHeight = 6.dp.toPx()
-                            drawRoundRect(
-                                color = EmptyBarTrack,
-                                topLeft = Offset(left, size.height - barHeight),
-                                size = Size(barWidth, barHeight),
-                                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-                            )
-                        }
-                    }
-                }
-            } else {
+            if (!segments.isEmpty()) {
                 val horizontalGap = if (segments.size > 7) 4.dp else 6.dp
                 val hasSelection = selectedIndex != null
 
@@ -1278,14 +1250,16 @@ private fun StaticDaySummaryBottomCard(
                 else -> InputBorder
             }
             val changesLabel = when {
-                showDelta && delta > 0 -> {
-                    val durStr = ScheduleStatisticsCalculator.formatDuration(delta, isEnglish)
-                    "↑ +$durStr ${if (isEnglish) "power" else "світла"}"
-                }
-                showDelta && delta < 0 -> {
-                    val durStr = ScheduleStatisticsCalculator.formatDuration(-delta, isEnglish)
-                    "↓ -$durStr ${if (isEnglish) "power" else "світла"}"
-                }
+                showDelta && delta > 0 -> locString(
+                    R.string.stats_schedule_changes_delta_up,
+                    report.scheduleChangesCount,
+                    ScheduleStatisticsCalculator.formatDuration(delta, isEnglish)
+                )
+                showDelta && delta < 0 -> locString(
+                    R.string.stats_schedule_changes_delta_down,
+                    report.scheduleChangesCount,
+                    ScheduleStatisticsCalculator.formatDuration(-delta, isEnglish)
+                )
                 hasChanges -> locString(R.string.stats_schedule_changes_logged, report.scheduleChangesCount)
                 else -> locString(R.string.stats_schedule_changes_none)
             }
@@ -1367,17 +1341,6 @@ private fun PairedPowerBarChart(
             ) {
                 CompactLegendDot(CheckGreen, locString(R.string.stats_with_power))
                 CompactLegendDot(OutageCoral, locString(R.string.stats_without_power))
-            }
-            if (avgOutageMinutes > 0f) {
-                Text(
-                    text = locString(
-                        R.string.stats_chart_avg_badge,
-                        ScheduleStatisticsCalculator.formatCompactHours(avgOutageMinutes.roundToInt(), isEnglish)
-                    ),
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = TextMuted
-                )
             }
         }
 
@@ -1711,6 +1674,27 @@ private fun PeriodSummaryBottomCard(
                     fontSize = 12.sp,
                     color = TextDark
                 )
+            }
+
+            // Compact vs-previous-period outage delta (only when comparison history exists and changed)
+            val hasPeriodComparison = report.previousPeriodTrackedDaysCount > 0
+            val periodDelta = report.averageBarOutageMinutes - report.previousPeriodAvgOutageMinutes
+            if (hasPeriodComparison && periodDelta != 0f) {
+                val arrow = if (periodDelta > 0) locString(R.string.stats_period_delta_up) else locString(R.string.stats_period_delta_down)
+                val durStr = ScheduleStatisticsCalculator.formatDuration(kotlin.math.abs(periodDelta).roundToInt(), isEnglish)
+                val deltaText = arrow.replace("%s", durStr)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = deltaText,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (periodDelta > 0) OutageCoral else CheckGreen
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
             }
 
             // Min / Avg / Max single outage window duration

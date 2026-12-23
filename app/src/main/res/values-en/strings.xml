@@ -56,6 +56,10 @@
     <string name="stats_day_chart_title">Day timeline</string>
     <string name="stats_schedule_changes_logged">Schedule changes: %1$d</string>
     <string name="stats_schedule_changes_none">No schedule changes logged</string>
+    <string name="stats_schedule_changes_delta_up">Change: %1$d • ↑ +%2$s</string>
+    <string name="stats_schedule_changes_delta_down">Change: %1$d • ↓ -%2$s</string>
+    <string name="stats_period_delta_up">↑ +%s</string>
+    <string name="stats_period_delta_down">↓ -%s</string>
     <string name="label_language">Language</string>
     <string name="lang_system">System</string>
     <string name="lang_uk">Українська</string>
@@ -162,6 +166,12 @@
     <string name="debug_test_notif_sent_silent">Sent silently (Do Not Disturb)</string>
     <string name="debug_test_notif_dnd">Suppressed by Do Not Disturb</string>
     <string name="debug_test_notif_denied">Notifications disabled in system</string>
+    <string name="debug_export_history">Export history</string>
+    <string name="debug_export_history_saved">History saved</string>
+    <string name="debug_export_history_copied">Copied to clipboard</string>
+    <string name="debug_export_history_failed">Failed to save history</string>
+    <string name="debug_export_history_empty">No history data to export</string>
+    <string name="debug_export_history_cancelled">Export cancelled</string>
     <string name="debug_whats_new_title">What\'s new</string>
     <string name="debug_whats_new_subtitle">Version history</string>
     <string name="footer_data">Data</string>

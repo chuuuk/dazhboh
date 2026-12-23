@@ -56,6 +56,10 @@
     <string name="stats_day_chart_title">Хронологія дня</string>
     <string name="stats_schedule_changes_logged">Зміни графіка: %1$d</string>
     <string name="stats_schedule_changes_none">Змін графіка не зафіксовано</string>
+    <string name="stats_schedule_changes_delta_up">Зміна: %1$d • ↑ +%2$s</string>
+    <string name="stats_schedule_changes_delta_down">Зміна: %1$d • ↓ -%2$s</string>
+    <string name="stats_period_delta_up">↑ +%s</string>
+    <string name="stats_period_delta_down">↓ -%s</string>
     <string name="label_language">Мова</string>
     <string name="lang_system">Системна</string>
     <string name="lang_uk">Українська</string>
@@ -162,6 +166,12 @@
     <string name="debug_test_notif_sent_silent">Надіслано беззвучно (Не турбувати)</string>
     <string name="debug_test_notif_dnd">Приглушено режимом «Не турбувати»</string>
     <string name="debug_test_notif_denied">Сповіщення вимкнені в системі</string>
+    <string name="debug_export_history">Експорт історії</string>
+    <string name="debug_export_history_saved">Історію збережено</string>
+    <string name="debug_export_history_copied">Скопійовано до буфера</string>
+    <string name="debug_export_history_failed">Не вдалося зберегти історію</string>
+    <string name="debug_export_history_empty">Немає даних історії для експорту</string>
+    <string name="debug_export_history_cancelled">Експорт скасовано</string>
     <string name="debug_whats_new_title">Що нового</string>
     <string name="debug_whats_new_subtitle">Історія змін</string>
     <string name="footer_data">Дані</string>

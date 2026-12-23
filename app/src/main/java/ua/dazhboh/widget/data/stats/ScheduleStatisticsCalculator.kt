@@ -133,6 +133,8 @@ data class ScheduleStatisticsReport(
     val totalSavedDaysCount: Int,
     val scheduleChangesCount: Int = 0,
     val powerOnDeltaMinutes: Int = 0,
+    val previousPeriodTrackedDaysCount: Int = 0,
+    val previousPeriodAvgOutageMinutes: Float = 0f,
     val windowStats: WindowDurationStats,
     val dayIntervals: List<BarIntervalEntry> = emptyList(),
     val daySegments: List<DaySegmentItem> = emptyList(),
@@ -427,6 +429,15 @@ object ScheduleStatisticsCalculator {
             ?: bars.indexOfLast { it.hasData }.takeIf { it >= 0 }
             ?: 0
 
+        val prevWeekStart = weekStartMonday.minusWeeks(1)
+        val prevScoped = (0L..6L).mapNotNull { offset ->
+            val d = prevWeekStart.plusDays(offset)
+            if (!d.isAfter(today)) byDate[d] else null
+        }
+        val prevTracked = prevScoped.size
+        val prevTotalOutage = prevScoped.sumOf { it.totalOutageMinutes }
+        val prevAvgOutage = if (prevTracked > 0) prevTotalOutage.toFloat() / prevTracked else 0f
+
         val periodLabel = "${weekStartMonday.format(DAY_MONTH_FMT)}–${weekEndSunday.format(DAY_MONTH_FMT)}"
 
         return ScheduleStatisticsReport(
@@ -445,6 +456,8 @@ object ScheduleStatisticsCalculator {
             trackedDaysCount = scoped.size,
             totalSavedDaysCount = byDate.size,
             scheduleChangesCount = scoped.sumOf { it.scheduleChangeCount },
+            previousPeriodTrackedDaysCount = prevTracked,
+            previousPeriodAvgOutageMinutes = prevAvgOutage,
             windowStats = windowStats,
             weekdayPattern = computeWeekdayPattern(scoped),
             monthDayPattern = computeMonthDayPattern(scoped),
@@ -470,6 +483,16 @@ object ScheduleStatisticsCalculator {
             val d = yearMonth.atDay(dom)
             if (!d.isAfter(today)) byDate[d] else null
         }
+
+        val prevMonth = yearMonth.minusMonths(1)
+        val prevLength = prevMonth.lengthOfMonth()
+        val prevScoped = (1..prevLength).mapNotNull { dom ->
+            val d = prevMonth.atDay(dom)
+            if (!d.isAfter(today)) byDate[d] else null
+        }
+        val prevTracked = prevScoped.size
+        val prevTotalOutage = prevScoped.sumOf { it.totalOutageMinutes }
+        val prevAvgOutage = if (prevTracked > 0) prevTotalOutage.toFloat() / prevTracked else 0f
 
         val totalTracked = scoped.sumOf { it.totalDayMinutes }
         val totalOutage = scoped.sumOf { it.totalOutageMinutes }
@@ -520,6 +543,8 @@ object ScheduleStatisticsCalculator {
             trackedDaysCount = scoped.size,
             totalSavedDaysCount = byDate.size,
             scheduleChangesCount = scoped.sumOf { it.scheduleChangeCount },
+            previousPeriodTrackedDaysCount = prevTracked,
+            previousPeriodAvgOutageMinutes = prevAvgOutage,
             windowStats = windowStats,
             weekdayPattern = computeWeekdayPattern(scoped),
             monthDayPattern = computeMonthDayPattern(scoped),

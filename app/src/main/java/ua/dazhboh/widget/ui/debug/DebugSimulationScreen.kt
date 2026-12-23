@@ -1,7 +1,12 @@
 package ua.dazhboh.widget.ui.debug
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -36,6 +41,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,10 +94,14 @@ import ua.dazhboh.widget.ui.theme.CardBg
 import ua.dazhboh.widget.ui.theme.CardBorder
 import ua.dazhboh.widget.ui.theme.DazhbohTheme
 import ua.dazhboh.widget.ui.theme.InputBg
+import ua.dazhboh.widget.ui.theme.InputBorder
 import ua.dazhboh.widget.ui.theme.ScreenBg
 import ua.dazhboh.widget.ui.theme.ScreenBorder
 import ua.dazhboh.widget.ui.theme.TextDark
 import ua.dazhboh.widget.ui.theme.TextMuted
+import ua.dazhboh.widget.data.stats.HistoryExportHelper
+import ua.dazhboh.widget.data.stats.ScheduleHistoryStore
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -113,6 +125,16 @@ private data class ChangelogRelease(
 )
 
 private val changelogReleasesUk = listOf(
+    ChangelogRelease(
+        version = "v1.2.5",
+        tag = null,
+        bullets = listOf(
+            "Додано компактний індикатор «↑/↓» порівняння середньої тривалості відключень із попереднім тижнем/місяцем у спойлері «Статистика» (Тиждень/Місяць), що показується лише коли є історія порівняння та різниця не дорівнює нулю.",
+            "Прибрано верхній бейдж «Сер. …» над графіками Тиждень/Місяць; мінімум/середнє/максимум залишилися в картці підсумків.",
+            "Додано експорт історії графіків у JSON через системний вибір файлу («Експорт історії» в розділі «Журнал діагностики») з копіюванням до буфера як резервним шляхом та коротким статусом успіху/помилки.",
+            "Не рисувати фіктивні стовпці/маркери для днів без збережених знімків, щоб показник охоплення був чесним."
+        )
+    ),
     ChangelogRelease(
         version = "v1.2.4",
         tag = null,
@@ -342,6 +364,16 @@ private val changelogReleasesUk = listOf(
 )
 
 private val changelogReleasesEn = listOf(
+    ChangelogRelease(
+        version = "v1.2.5",
+        tag = null,
+        bullets = listOf(
+            "Added a compact ↑/↓ outage-average trend vs the previous week/month in the Statistics spoiler (Week/Month), shown only when comparison history exists and the delta is non-zero.",
+            "Removed the top Avg badge above Week/Month charts; Min/Avg/Max remain in the summary card.",
+            "Added history JSON export via the system document picker from the Diagnostic log card, with clipboard copy fallback and a brief success/failure status.",
+            "Do not draw placeholder bars/markers for days without saved snapshots so coverage stays honest."
+        )
+    ),
     ChangelogRelease(
         version = "v1.2.4",
         tag = null,
@@ -658,12 +690,63 @@ fun DebugSimulationScreen(
     var diagLogExpanded by remember { mutableStateOf(false) }
     var changelogExpanded by remember { mutableStateOf(false) }
     var testNotifStatus by remember { mutableStateOf<TestNotificationStatus?>(null) }
+    var exportMessage by remember { mutableStateOf<String?>(null) }
+    var exportMessageColor by remember { mutableStateOf(Color(0xFF14532D)) }
 
     val openExternalLink: (String) -> Unit = remember(context) {
         { url ->
             runCatching {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
             }
+        }
+    }
+
+    val exportMessages = mapOf(
+        R.string.debug_export_history_cancelled to locString(R.string.debug_export_history_cancelled),
+        R.string.debug_export_history_empty to locString(R.string.debug_export_history_empty),
+        R.string.debug_export_history_saved to locString(R.string.debug_export_history_saved),
+        R.string.debug_export_history_copied to locString(R.string.debug_export_history_copied),
+        R.string.debug_export_history_failed to locString(R.string.debug_export_history_failed)
+    )
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data
+        if (uri == null) {
+            exportMessage = exportMessages.getValue(R.string.debug_export_history_cancelled)
+            exportMessageColor = TextMuted
+            return@rememberLauncherForActivityResult
+        }
+        val snapshots = ScheduleHistoryStore.observeAllSnapshots().value
+        val totalSnapshots = snapshots.values.sumOf { it.size }
+        if (totalSnapshots == 0) {
+            exportMessage = exportMessages.getValue(R.string.debug_export_history_empty)
+            exportMessageColor = Color(0xFFB45309)
+            return@rememberLauncherForActivityResult
+        }
+        val payload = HistoryExportHelper.buildHistoryJson(snapshots)
+        val ok = HistoryExportHelper.exportToUri(context, uri, payload)
+        if (ok) {
+            exportMessage = exportMessages.getValue(R.string.debug_export_history_saved)
+            exportMessageColor = Color(0xFF14532D)
+        } else {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboard?.setPrimaryClip(ClipData.newPlainText("Dazhboh History", payload))
+            if (clipboard != null) {
+                exportMessage = exportMessages.getValue(R.string.debug_export_history_copied)
+                exportMessageColor = Color(0xFFB45309)
+            } else {
+                exportMessage = exportMessages.getValue(R.string.debug_export_history_failed)
+                exportMessageColor = Color(0xFF991B1B)
+            }
+        }
+    }
+
+    LaunchedEffect(exportMessage) {
+        if (exportMessage != null) {
+            delay(2500L)
+            exportMessage = null
         }
     }
 
@@ -963,6 +1046,62 @@ fun DebugSimulationScreen(
                 settings = settings,
                 maxLogHeight = 340.dp
             )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Export ScheduleHistoryStore snapshots as JSON via the system document picker,
+            // with clipboard copy fallback and a brief status message on success/failure.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = {
+                        exportLauncher.launch(
+                            HistoryExportHelper.createDocumentIntent(HistoryExportHelper.defaultFileName())
+                        )
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = InputBg,
+                        contentColor = TextDark
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                    modifier = Modifier.border(1.dp, InputBorder, RoundedCornerShape(12.dp))
+                ) {
+                    Text(
+                        text = locString(R.string.debug_export_history),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextDark,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            exportMessage?.let { msg ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (exportMessageColor == Color(0xFF14532D)) Icons.Default.Check else Icons.Default.Error,
+                        contentDescription = null,
+                        tint = exportMessageColor,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = msg,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = exportMessageColor,
+                        maxLines = 2
+                    )
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(14.dp))

@@ -453,4 +453,119 @@ class ScheduleStatisticsTest {
         assertEquals(1, report.scheduleChangesCount)
         assertEquals(100, report.powerOnDeltaMinutes)
     }
+
+    @Test
+    fun formatDuration_formatsUkAndEnglishAndClampsNegative() {
+        // UK
+        assertEquals("1 год 40 хв", ScheduleStatisticsCalculator.formatDuration(100, isEnglish = false))
+        assertEquals("2 год", ScheduleStatisticsCalculator.formatDuration(120, isEnglish = false))
+        assertEquals("30 хв", ScheduleStatisticsCalculator.formatDuration(30, isEnglish = false))
+        assertEquals("0 хв", ScheduleStatisticsCalculator.formatDuration(0, isEnglish = false))
+        // EN
+        assertEquals("1h 40m", ScheduleStatisticsCalculator.formatDuration(100, isEnglish = true))
+        assertEquals("2h", ScheduleStatisticsCalculator.formatDuration(120, isEnglish = true))
+        assertEquals("30m", ScheduleStatisticsCalculator.formatDuration(30, isEnglish = true))
+        // Negative input is clamped to zero
+        assertEquals("0 хв", ScheduleStatisticsCalculator.formatDuration(-5, isEnglish = false))
+        assertEquals("0m", ScheduleStatisticsCalculator.formatDuration(-5, isEnglish = true))
+    }
+
+    @Test
+    fun periodTrend_week_exposesPreviousWeekAverageOnlyWhenHistoryExists() {
+        val today = LocalDate.of(2026, 12, 3) // Thu; current week Mon Nov 30 – Sun Dec 6
+        // Previous week (Mon Nov 23 – Sun Nov 29): one tracked day with 60m outage
+        val prevWeekSnapshot = snap(LocalDate.of(2026, 11, 24), 0 to 60)
+        // Current week: two tracked days, 120m outage each -> avg 120
+        val snapshots = listOf(
+            prevWeekSnapshot,
+            snap(LocalDate.of(2026, 11, 30), 0 to 120),
+            snap(LocalDate.of(2026, 12, 3), 600 to 720)
+        )
+
+        val weekReport = ScheduleStatisticsCalculator.calculate(snapshots, StatsPeriod.WEEK, today)
+        assertEquals(1, weekReport.previousPeriodTrackedDaysCount)
+        assertEquals(60f, weekReport.previousPeriodAvgOutageMinutes, 0.01f)
+        assertEquals(120f, weekReport.averageBarOutageMinutes, 0.01f)
+
+        // When the previous week has no snapshots, the trend is absent (0/0)
+        val noHistorySnapshots = listOf(
+            snap(LocalDate.of(2026, 11, 30), 0 to 120),
+            snap(LocalDate.of(2026, 12, 3), 600 to 720)
+        )
+        val weekNoHistory = ScheduleStatisticsCalculator.calculate(noHistorySnapshots, StatsPeriod.WEEK, today)
+        assertEquals(0, weekNoHistory.previousPeriodTrackedDaysCount)
+        assertEquals(0f, weekNoHistory.previousPeriodAvgOutageMinutes, 0.01f)
+    }
+
+    @Test
+    fun periodTrend_month_usesPreviousMonthAverage() {
+        val today = LocalDate.of(2026, 12, 15) // within December 2026
+        val snapshots = listOf(
+            // Previous month (November 2026): one day with 180m outage
+            snap(LocalDate.of(2026, 11, 10), 0 to 180),
+            // Current month (December 2026): two days, 120m + 60m -> avg 90
+            snap(LocalDate.of(2026, 12, 1), 0 to 120),
+            snap(LocalDate.of(2026, 12, 15), 600 to 660)
+        )
+
+        val monthReport = ScheduleStatisticsCalculator.calculate(snapshots, StatsPeriod.MONTH, today)
+        assertEquals(1, monthReport.previousPeriodTrackedDaysCount)
+        assertEquals(180f, monthReport.previousPeriodAvgOutageMinutes, 0.01f)
+        assertEquals(90f, monthReport.averageBarOutageMinutes, 0.01f)
+    }
+
+    @Test
+    fun emptyDays_unrecordedDaysHaveNoDataWhileRecordedZeroOutageDaysDo() {
+        val today = LocalDate.of(2026, 12, 3)
+        val snapshots = listOf(
+            snap(LocalDate.of(2026, 12, 1), 0 to 120), // recorded, 120m outage
+            // Dec 2 unrecorded (gap)
+            snap(LocalDate.of(2026, 12, 3))              // recorded, zero outages
+        )
+
+        // Unrecorded Dec 2 -> no data, no segments, no bars with data
+        val emptyDay = ScheduleStatisticsCalculator.calculateForDay(snapshots, LocalDate.of(2026, 12, 2), today)
+        assertFalse(emptyDay.hasData)
+        assertEquals(0, emptyDay.totalOutageMinutes)
+        assertEquals(0, emptyDay.totalPowerOnMinutes)
+        assertTrue(emptyDay.daySegments.isEmpty())
+        assertTrue(emptyDay.bars.all { !it.hasData })
+
+        // Recorded zero-outage Dec 3 -> has data, full day ON
+        val zeroDay = ScheduleStatisticsCalculator.calculateForDay(snapshots, LocalDate.of(2026, 12, 3), today)
+        assertTrue(zeroDay.hasData)
+        assertEquals(0, zeroDay.totalOutageMinutes)
+        assertEquals(1440, zeroDay.totalPowerOnMinutes)
+        assertEquals(1, zeroDay.daySegments.size)
+        assertTrue(zeroDay.daySegments[0].isPowerOn)
+    }
+
+    @Test
+    fun historyJsonSerialization_roundTripsAndIncludesExpectedFields() {
+        val today = LocalDate.of(2026, 12, 3)
+        val snapshots = mapOf(
+            "kyiv|4.2" to listOf(
+                snap(today, 120 to 300, scheduleChangeCount = 2)
+            )
+        )
+
+        val json = ScheduleHistoryRepository.serializeHistoryJson(snapshots)
+        assertTrue(json.contains("\"version\":1"))
+        assertTrue(json.contains("\"kyiv|4.2\""))
+        assertTrue(json.contains("\"date\":\"2026-12-03\""))
+        assertTrue(json.contains("\"dayMin\":1440"))
+        assertTrue(json.contains("\"changes\":2"))
+        assertTrue(json.contains("\"outages\""))
+
+        // Round-trip deserialization preserves the snapshot exactly
+        val restored = ScheduleHistoryRepository.deserializeHistoryJson(json)
+        val restoredSnap = restored["kyiv|4.2"]?.singleOrNull()
+        assertNotNull(restoredSnap)
+        assertEquals("2026-12-03", restoredSnap!!.dateIso)
+        assertEquals(1440, restoredSnap.totalDayMinutes)
+        assertEquals(2, restoredSnap.scheduleChangeCount)
+        assertEquals(1, restoredSnap.outageWindows.size)
+        assertEquals(120, restoredSnap.outageWindows[0].startMinute)
+        assertEquals(300, restoredSnap.outageWindows[0].endMinute)
+    }
 }
